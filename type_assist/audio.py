@@ -15,7 +15,7 @@ async def capture(source: str | None = None) -> AsyncIterator[bytes]:
     """Yield 20 ms PCM frames. Closing this generator releases the microphone."""
     args = [
         "parec", "--raw", "--format=s16le", f"--rate={SAMPLE_RATE}", "--channels=1",
-        "--latency-msec=40", "--process-time-msec=20", "--client-name=Voice Type",
+        "--latency-msec=40", "--process-time-msec=20", "--client-name=Type Assist",
     ]
     if source:
         args.append(f"--device={source}")

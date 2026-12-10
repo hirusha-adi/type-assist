@@ -1,4 +1,4 @@
-# Voice Type
+# Type Assist
 
 English voice dictation for KDE Plasma on Wayland. Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Text appears at the cursor after each pause. Press the same shortcut to stop and finish the last phrase. Keep the intended field focused until the last words appear.
 
@@ -12,9 +12,9 @@ Run the installer from your Plasma session. It installs the app for your user, d
 
 The desktop integration needs KWin 6.8 or newer and libei 1.6 or newer. The installer can use an existing `kwin-type` executable or build its pinned source. On a standard Plasma installation the relevant Arch packages are `python`, `uv`, `libpulse`, `pipewire-pulse`, `libei`, `libxkbcommon`, `dbus`, `gcc` and `pkgconf`. The inference runtime also needs a working Vulkan driver for your GPU, supplied by `nvidia-utils` on this machine.
 
-If another action owns **Windows+Ctrl+Shift+Pause**, choose a binding for **Voice Type** in **System Settings → Keyboard → Shortcuts**. You can use the same settings to change the shortcut later.
+If another action owns **Windows+Ctrl+Shift+Pause**, choose a binding for **Type Assist** in **System Settings → Keyboard → Shortcuts**. You can use the same settings to change the shortcut later.
 
-On the standard PC layout, holding Ctrl turns Pause into Break. The installer uses `xkbcli` to detect this and adds a per-user keyboard mapping for the dictation shortcut. If the installer asks you to sign out of Plasma, sign back in once to load the mapping. In the meantime, `voice-type toggle` starts and stops dictation.
+On the standard PC layout, holding Ctrl turns Pause into Break. The installer uses `xkbcli` to detect this and adds a per-user keyboard mapping for the dictation shortcut. If the installer asks you to sign out of Plasma, sign back in once to load the mapping. In the meantime, `type-assist toggle` starts and stops dictation.
 
 ## How it works
 
@@ -28,23 +28,23 @@ On an RTX 5060, a warm model transcribed a 7.44-second English sample in 0.10 se
 ## CLI
 
 ```sh
-voice-type toggle
-voice-type start
-voice-type stop
-voice-type status
-voice-type device
+type-assist toggle
+type-assist start
+type-assist stop
+type-assist status
+type-assist device
 ```
 
-`status` reports `idle`, `recording`, `finishing`, or the most recent error. Use `voice-type download` to verify or repair the installed model. The executable lives at `~/.local/bin/voice-type`. If your shell cannot find it, invoke the full path or add `~/.local/bin` to `PATH`.
+`status` reports `idle`, `recording`, `finishing`, or the most recent error. Use `type-assist download` to verify or repair the installed model. The executable lives at `~/.local/bin/type-assist`. If your shell cannot find it, invoke the full path or add `~/.local/bin` to `PATH`.
 
-To select a particular mic, list the sources with `pactl list short sources`, run `systemctl --user edit voice-type.service`, and set its name in the override.
+To select a particular mic, list the sources with `pactl list short sources`, run `systemctl --user edit type-assist.service`, and set its name in the override.
 
 ```ini
 [Service]
-Environment=VOICE_TYPE_SOURCE=your_pulse_source_name
+Environment=TYPE_ASSIST_SOURCE=your_pulse_source_name
 ```
 
-Apply the change with `systemctl --user restart voice-type.service`. Service errors are available in `journalctl --user -u voice-type.service -b`.
+Apply the change with `systemctl --user restart type-assist.service`. Service errors are available in `journalctl --user -u type-assist.service -b`.
 
 ## Development
 
@@ -54,4 +54,4 @@ uv pip install --python .venv/bin/python -e .
 .venv/bin/python -m unittest discover -s tests
 ```
 
-To debug in the foreground, stop the installed service with `systemctl --user stop voice-type.service` and run `.venv/bin/python -m voice_type serve`. The normal shortcut and CLI then control the foreground process. Restart the installed service after exiting the foreground process.
+To debug in the foreground, stop the installed service with `systemctl --user stop type-assist.service` and run `.venv/bin/python -m type_assist serve`. The normal shortcut and CLI then control the foreground process. Restart the installed service after exiting the foreground process.

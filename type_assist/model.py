@@ -22,7 +22,7 @@ def default_model_dir() -> Path:
     base = Path(os.environ.get("XDG_DATA_HOME", ""))
     if not base.is_absolute():
         base = Path.home() / ".local" / "share"
-    return base / "voice-type" / "models" / MODEL_NAME
+    return base / "type-assist" / "models" / MODEL_NAME
 
 
 def fetch_model(directory: Path) -> None:

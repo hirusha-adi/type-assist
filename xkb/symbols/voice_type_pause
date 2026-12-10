@@ -1,3 +1,0 @@
-default partial function_keys xkb_symbols "pause" {
-    override key <PAUS> { type[Group1]="VOICE_TYPE_PAUSE" };
-};

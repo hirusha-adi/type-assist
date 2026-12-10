@@ -24,8 +24,8 @@ def main() -> int:
     daemon = commands.add_parser("serve", help="run the dictation service in the foreground")
     for sub in (device, download, daemon):
         sub.add_argument("--model-dir", type=Path, default=default_model_dir())
-    daemon.add_argument("--source", default=os.getenv("VOICE_TYPE_SOURCE"), help="PulseAudio source name")
-    daemon.add_argument("--threads", default=os.getenv("VOICE_TYPE_THREADS", "1"), type=int,
+    daemon.add_argument("--source", default=os.getenv("TYPE_ASSIST_SOURCE"), help="PulseAudio source name")
+    daemon.add_argument("--threads", default=os.getenv("TYPE_ASSIST_THREADS", "1"), type=int,
                         help="number of CPU helper threads for the GPU inference session")
     args = parser.parse_args()
 
@@ -60,6 +60,6 @@ def main() -> int:
                 return 1
             print(response)
     except (OSError, RuntimeError, ImportError) as exc:
-        print(f"voice-type: {exc}", file=sys.stderr)
+        print(f"type-assist: {exc}", file=sys.stderr)
         return 1
     return 0

@@ -3,7 +3,7 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
-from voice_type.audio import FRAME_BYTES, FRAME_MS, Segmenter, capture
+from type_assist.audio import FRAME_BYTES, FRAME_MS, Segmenter, capture
 
 
 SILENCE = bytes(FRAME_BYTES)
@@ -69,7 +69,7 @@ class CaptureTests(unittest.IsolatedAsyncioTestCase):
         process = await self.start_fake_recorder(
             f"import os, time; os.write(1, bytes({FRAME_BYTES})); time.sleep(30)"
         )
-        with patch("voice_type.audio.asyncio.create_subprocess_exec", return_value=process) as start:
+        with patch("type_assist.audio.asyncio.create_subprocess_exec", return_value=process) as start:
             stream = capture("usb-mic")
             self.assertEqual(await anext(stream), SILENCE)
             self.assertIn("--device=usb-mic", start.call_args.args)
@@ -84,7 +84,7 @@ class CaptureTests(unittest.IsolatedAsyncioTestCase):
         process = await self.start_fake_recorder(
             "import os; os.write(1, b'abcde'); os.write(2, b'No such source'); raise SystemExit(1)"
         )
-        with patch("voice_type.audio.asyncio.create_subprocess_exec", return_value=process):
+        with patch("type_assist.audio.asyncio.create_subprocess_exec", return_value=process):
             stream = capture()
             self.assertEqual(await anext(stream), b"abcd".ljust(FRAME_BYTES, b"\0"))
             with self.assertRaisesRegex(RuntimeError, "No such source"):

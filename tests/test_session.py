@@ -2,7 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from voice_type.session import Session
+from type_assist.session import Session
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
@@ -26,9 +26,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         session = Session(worker, None)
         writer = AsyncMock()
         with (
-            patch("voice_type.session.capture", microphone),
-            patch("voice_type.session.Segmenter", return_value=segments),
-            patch("voice_type.session.type_text", writer),
+            patch("type_assist.session.capture", microphone),
+            patch("type_assist.session.Segmenter", return_value=segments),
+            patch("type_assist.session.type_text", writer),
         ):
             self.assertEqual(session.command("toggle"), "recording")
             await asyncio.wait_for(heard.wait(), 1)
@@ -60,7 +60,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         worker = Mock()
         worker.submit = fail_load
         session = Session(worker, None)
-        with patch("voice_type.session.capture", microphone):
+        with patch("type_assist.session.capture", microphone):
             session.command("start")
             with self.assertLogs(level="ERROR"):
                 await asyncio.wait_for(session.job, 1)

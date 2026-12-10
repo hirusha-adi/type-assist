@@ -11,7 +11,7 @@ import time
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "xkb"
-NAME = "voice_type_pause"
+NAME = "type_assist_pause"
 RULES = f"! model = types\n  * = +{NAME}\n! model = symbols\n  * = +{NAME}\n"
 
 
@@ -26,7 +26,7 @@ def pause_key():
 
 def install():
     current = pause_key()
-    if "VOICE_TYPE_PAUSE" in current:
+    if "TYPE_ASSIST_PAUSE" in current:
         return
     if not ('"PC_CONTROL_LEVEL2"' in current and re.search(r"\[\s*Pause,\s*Break\s*\]", current)):
         print("Keeping the existing keyboard mapping for Pause.")
@@ -66,7 +66,7 @@ def install():
         if RULES not in existing:
             if not existing:
                 stream.write(f"! include {inherited}\n")
-            stream.write(f"\n// Voice Type global dictation shortcut\n{RULES}")
+            stream.write(f"\n// Type Assist global dictation shortcut\n{RULES}")
 
     # Ask the keyboard layout watcher to rebuild from its current settings.
     subprocess.run(
@@ -74,7 +74,7 @@ def install():
          "ConfigChanged", "a{saay}", "1", "Layout", "0"], check=True,
     )
     for _ in range(5):
-        if "VOICE_TYPE_PAUSE" in pause_key():
+        if "TYPE_ASSIST_PAUSE" in pause_key():
             print("KWin has loaded the dictation shortcut key mapping.")
             return
         time.sleep(0.1)

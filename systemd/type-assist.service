@@ -1,9 +1,9 @@
 [Unit]
-Description=Local English voice dictation
+Description=Type Assist local English dictation
 PartOf=graphical-session.target
 
 [Service]
-ExecStart="%h/.local/bin/voice-type" serve
+ExecStart="%h/.local/bin/type-assist" serve
 Restart=on-failure
 RestartSec=2
 UMask=0077

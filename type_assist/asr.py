@@ -23,7 +23,7 @@ class Recognizer:
     def __init__(self, directory: Path, threads: int = 1):
         path = directory / MODEL_FILE
         if not path.is_file() or path.stat().st_size != MODEL_SIZE:
-            raise FileNotFoundError(f"Missing or incomplete model file {path}. Run 'voice-type download'.")
+            raise FileNotFoundError(f"Missing or incomplete model file {path}. Run 'type-assist download'.")
 
         import transcribe_cpp
 

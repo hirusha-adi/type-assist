@@ -13,7 +13,7 @@ import tempfile
 import urllib.request
 
 
-DESKTOP_ID = "io.github.hirusha_adi.VoiceType.desktop"
+DESKTOP_ID = "io.github.hirusha_adi.TypeAssist.desktop"
 SHORTCUT = "Meta+Ctrl+Shift+Pause"
 # Qt::MetaModifier | Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Pause
 SHORTCUT_KEY = 0x10000000 | 0x04000000 | 0x02000000 | 0x01000008
@@ -22,7 +22,7 @@ SHA256 = "afcceb1b344f0fc8ba3ca071da5557c44582709aac8048bf1288abb06c943b2f"
 
 
 def install_typer():
-    local = Path.home() / ".local/lib/voice-type/kwin-type"
+    local = Path.home() / ".local/lib/type-assist/kwin-type"
     if shutil.which("kwin-type") or (local.is_file() and os.access(local, os.X_OK)):
         return
     # Build upstream kwin-type v0.2 against the installed KWin/libei stack.
@@ -61,7 +61,7 @@ def install_shortcut():
     owner = accelerator_call("action", "i", str(SHORTCUT_KEY))
     available = accelerator_call("isGlobalShortcutAvailable", "is", str(SHORTCUT_KEY), DESKTOP_ID)
     use_default = available or (owner and owner[:2] == [DESKTOP_ID, "_launch"])
-    launcher = str(Path.home() / ".local/bin/voice-type")
+    launcher = str(Path.home() / ".local/bin/type-assist")
     # Desktop Entry Exec arguments have their own escaping, followed by the
     # general desktop-string unescaping. '%' escapes a literal field-code marker.
     quoted = "".join("\\" + c if c in '"`$\\' else c for c in launcher)
@@ -70,7 +70,7 @@ def install_shortcut():
     path = data_dir / "applications" / DESKTOP_ID
     path.parent.mkdir(parents=True, exist_ok=True)
     entry = (
-        "[Desktop Entry]\nType=Application\nName=Voice Type\n"
+        "[Desktop Entry]\nType=Application\nName=Type Assist\n"
         "Comment=Start or stop English dictation\nIcon=audio-input-microphone\n"
         f'Exec="{quoted}" toggle\nTerminal=false\nStartupNotify=false\n'
         "Categories=Utility;Accessibility;\n"
@@ -86,7 +86,7 @@ def install_shortcut():
     )
     # KGlobalAccel caches the launch action across desktop file updates.
     # Migrate our previous default while respecting a user's custom binding.
-    action = ("4", DESKTOP_ID, "_launch", "Voice Type", "Voice Type")
+    action = ("4", DESKTOP_ID, "_launch", "Type Assist", "Type Assist")
     if use_default and accelerator_call("shortcut", "as", *action) == [0x18000056]:
         subprocess.run(
             ["busctl", "--user", "call", "org.kde.kglobalaccel", "/kglobalaccel",
@@ -99,7 +99,7 @@ def install_shortcut():
         subprocess.run([Path(__file__).with_name("install-pause-key")], check=True)
         print(f"Default global shortcut: {SHORTCUT}. Change it in System Settings → Keyboard → Shortcuts.")
     else:
-        print("Choose a shortcut for Voice Type in System Settings → Keyboard → Shortcuts.")
+        print("Choose a shortcut for Type Assist in System Settings → Keyboard → Shortcuts.")
 
 
 if __name__ == "__main__":

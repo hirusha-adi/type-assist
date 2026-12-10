@@ -1,5 +1,5 @@
 default partial xkb_types "pause" {
-    type "VOICE_TYPE_PAUSE" {
+    type "TYPE_ASSIST_PAUSE" {
         modifiers = Control+Shift+Mod1+Mod4;
         map[Control] = Level2;
         map[Control+Shift] = Level2;

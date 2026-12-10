@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from voice_type.asr import Recognizer, gpu_device
-from voice_type.model import MODEL_FILE
+from type_assist.asr import Recognizer, gpu_device
+from type_assist.model import MODEL_FILE
 
 
 class DeviceTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class DeviceTests(unittest.TestCase):
         runtime.backends.return_value = [integrated, gpu]
         with (
             patch.dict(sys.modules, transcribe_cpp=runtime),
-            patch("voice_type.asr.MODEL_SIZE", 1),
+            patch("type_assist.asr.MODEL_SIZE", 1),
             TemporaryDirectory() as directory,
         ):
             path = Path(directory) / MODEL_FILE

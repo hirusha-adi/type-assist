@@ -12,7 +12,7 @@ def find_typer() -> str | None:
     installed = shutil.which("kwin-type")
     if installed:
         return installed
-    local = Path.home() / ".local/lib/voice-type/kwin-type"
+    local = Path.home() / ".local/lib/type-assist/kwin-type"
     return str(local) if local.is_file() and os.access(local, os.X_OK) else None
 
 

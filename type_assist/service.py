@@ -10,8 +10,8 @@ from .session import Session
 def socket_path() -> Path:
     runtime = os.getenv("XDG_RUNTIME_DIR")
     if not runtime:
-        raise RuntimeError("XDG_RUNTIME_DIR is missing. Run voice-type in your desktop session.")
-    return Path(runtime) / "voice-type" / "control.sock"
+        raise RuntimeError("XDG_RUNTIME_DIR is missing. Run type-assist in your desktop session.")
+    return Path(runtime) / "type-assist" / "control.sock"
 
 
 async def serve(session: Session) -> None:
@@ -21,7 +21,7 @@ async def serve(session: Session) -> None:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError("voice-type is already running.") from None
+            raise RuntimeError("type-assist is already running.") from None
         path.unlink(missing_ok=True)
 
         async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -59,7 +59,7 @@ async def request(command: str) -> str:
         reader, writer = await asyncio.open_unix_connection(socket_path())
     except (FileNotFoundError, ConnectionRefusedError):
         raise RuntimeError(
-            "Dictation service is offline. Run systemctl --user start voice-type.service."
+            "Dictation service is offline. Run systemctl --user start type-assist.service."
         ) from None
     try:
         writer.write((command + "\n").encode("ascii"))
