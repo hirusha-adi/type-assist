@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voice-type"
+version = "0.1.0"
+description = "Local English voice dictation for KDE Plasma on Wayland"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26,<3",
+    "transcribe-cpp==0.6.0",
+    "webrtcvad-wheels>=2.0.14,<3",
+]
+
+[project.scripts]
+voice-type = "voice_type.cli:main"
+
+[tool.setuptools]
+packages = ["voice_type"]

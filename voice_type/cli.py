@@ -1,0 +1,65 @@
+import argparse
+import asyncio
+import os
+from pathlib import Path
+import sys
+
+from .model import default_model_dir, fetch_model
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Local English dictation for KDE Wayland.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in (
+        ("toggle", "start dictation or finish the current session"),
+        ("start", "begin recording from the microphone"),
+        ("stop", "stop recording and finish typing pending speech"),
+        ("status", "show the recording state or the last error"),
+    ):
+        commands.add_parser(name, help=help_text)
+    device = commands.add_parser("device", help="show the hardware GPU selected for inference")
+    device.add_argument("--warmup", action="store_true",
+                        help="run a synthetic phrase to initialize the GPU driver cache")
+    download = commands.add_parser("download", help="download and verify the English model")
+    daemon = commands.add_parser("serve", help="run the dictation service in the foreground")
+    for sub in (device, download, daemon):
+        sub.add_argument("--model-dir", type=Path, default=default_model_dir())
+    daemon.add_argument("--source", default=os.getenv("VOICE_TYPE_SOURCE"), help="PulseAudio source name")
+    daemon.add_argument("--threads", default=os.getenv("VOICE_TYPE_THREADS", "1"), type=int,
+                        help="number of CPU helper threads for the GPU inference session")
+    args = parser.parse_args()
+
+    try:
+        if args.command == "download":
+            fetch_model(args.model_dir)
+            print(f"Model ready in {args.model_dir}")
+        elif args.command == "device":
+            from .asr import Recognizer, gpu_device
+
+            device = gpu_device()
+            print(f"{device.description} ({device.kind})")
+            if args.warmup:
+                print("Preparing the GPU for dictation…", flush=True)
+                recognizer = Recognizer(args.model_dir)
+                # Exercise the real inference path without opening the microphone.
+                recognizer.transcribe(b"\x00\x00\x01\x00" * 16_000)
+        elif args.command == "serve":
+            from .service import serve
+            from .session import Session
+            from .worker import Worker
+
+            if args.threads < 1:
+                parser.error("--threads must be positive")
+            asyncio.run(serve(Session(Worker(args.model_dir, args.threads), args.source)))
+        else:
+            from .service import request
+
+            response = asyncio.run(request(args.command))
+            if response.startswith("error:"):
+                print(response, file=sys.stderr)
+                return 1
+            print(response)
+    except (OSError, RuntimeError, ImportError) as exc:
+        print(f"voice-type: {exc}", file=sys.stderr)
+        return 1
+    return 0
