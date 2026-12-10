@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Install KWin text output and the Plasma global shortcut for the current user."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+
+DESKTOP_ID = "io.github.hirusha_adi.VoiceType.desktop"
+SHORTCUT = "Meta+Ctrl+Shift+Pause"
+# Qt::MetaModifier | Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Pause
+SHORTCUT_KEY = 0x10000000 | 0x04000000 | 0x02000000 | 0x01000008
+SOURCE = "https://git.zx2c4.com/kwin-type/plain/kwin-type.c?id=0bc344b0d4a490d91d3a7e5e0cbe6481a4e88ab4"
+SHA256 = "afcceb1b344f0fc8ba3ca071da5557c44582709aac8048bf1288abb06c943b2f"
+
+
+def install_typer():
+    local = Path.home() / ".local/lib/voice-type/kwin-type"
+    if shutil.which("kwin-type") or (local.is_file() and os.access(local, os.X_OK)):
+        return
+    # Build upstream kwin-type v0.2 against the installed KWin/libei stack.
+    flags = subprocess.check_output(
+        ["pkg-config", "--cflags", "--libs", "libei-1.0 >= 1.6", "dbus-1"], text=True
+    )
+    local.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=local.parent) as tmp:
+        with urllib.request.urlopen(SOURCE, timeout=30) as response:
+            source = response.read()
+        if hashlib.sha256(source).hexdigest() != SHA256:
+            raise RuntimeError("The downloaded kwin-type source failed its SHA-256 check.")
+        input_file = Path(tmp, "kwin-type.c")
+        binary = Path(tmp, "kwin-type")
+        input_file.write_bytes(source)
+        subprocess.run(
+            ["cc", "-O2", "-std=gnu23", str(input_file), "-o", str(binary), *shlex.split(flags)],
+            check=True,
+        )
+        binary.replace(local)
+    print(f"Installed kwin-type v0.2 at {local}")
+
+
+def accelerator_call(method, signature, *arguments):
+    result = subprocess.run(
+        ["busctl", "--user", "--json=short", "call", "org.kde.kglobalaccel",
+         "/kglobalaccel", "org.kde.KGlobalAccel", method, signature, *arguments],
+        capture_output=True, text=True,
+    )
+    if result.returncode == 0:
+        return json.loads(result.stdout)["data"][0]
+    return None
+
+
+def install_shortcut():
+    owner = accelerator_call("action", "i", str(SHORTCUT_KEY))
+    available = accelerator_call("isGlobalShortcutAvailable", "is", str(SHORTCUT_KEY), DESKTOP_ID)
+    use_default = available or (owner and owner[:2] == [DESKTOP_ID, "_launch"])
+    launcher = str(Path.home() / ".local/bin/voice-type")
+    # Desktop Entry Exec arguments have their own escaping, followed by the
+    # general desktop-string unescaping. '%' escapes a literal field-code marker.
+    quoted = "".join("\\" + c if c in '"`$\\' else c for c in launcher)
+    quoted = quoted.replace("\\", "\\\\").replace("%", "%%")
+    data_dir = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    path = data_dir / "applications" / DESKTOP_ID
+    path.parent.mkdir(parents=True, exist_ok=True)
+    entry = (
+        "[Desktop Entry]\nType=Application\nName=Voice Type\n"
+        "Comment=Start or stop English dictation\nIcon=audio-input-microphone\n"
+        f'Exec="{quoted}" toggle\nTerminal=false\nStartupNotify=false\n'
+        "Categories=Utility;Accessibility;\n"
+    )
+    if use_default:
+        entry += f"X-KDE-Shortcuts={SHORTCUT}\n"
+    path.write_text(entry, encoding="utf-8")
+    # Plasma monitors its locale-specific service cache. A terminal or IDE can
+    # use a different locale, so rebuild with the graphical session's environment.
+    subprocess.run(
+        ["systemd-run", "--user", "--pipe", "--wait", "--quiet", "--collect", "--", "kbuildsycoca6"],
+        check=True,
+    )
+    # KGlobalAccel caches the launch action across desktop file updates.
+    # Migrate our previous default while respecting a user's custom binding.
+    action = ("4", DESKTOP_ID, "_launch", "Voice Type", "Voice Type")
+    if use_default and accelerator_call("shortcut", "as", *action) == [0x18000056]:
+        subprocess.run(
+            ["busctl", "--user", "call", "org.kde.kglobalaccel", "/kglobalaccel",
+             "org.kde.KGlobalAccel", "setForeignShortcutKeys", "asa(ai)",
+             *action, "1", "1", str(SHORTCUT_KEY)],
+            check=True,
+        )
+    print(f"Installed {path}")
+    if use_default:
+        subprocess.run([Path(__file__).with_name("install-pause-key")], check=True)
+        print(f"Default global shortcut: {SHORTCUT}. Change it in System Settings → Keyboard → Shortcuts.")
+    else:
+        print("Choose a shortcut for Voice Type in System Settings → Keyboard → Shortcuts.")
+
+
+if __name__ == "__main__":
+    try:
+        install_typer()
+        install_shortcut()
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        sys.exit(f"Desktop setup failed: {error}")

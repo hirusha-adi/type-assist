@@ -1,0 +1,12 @@
+[Unit]
+Description=Local English voice dictation
+PartOf=graphical-session.target
+
+[Service]
+ExecStart="%h/.local/bin/voice-type" serve
+Restart=on-failure
+RestartSec=2
+UMask=0077
+
+[Install]
+WantedBy=graphical-session.target

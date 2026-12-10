@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Let KWin recognize Meta+Ctrl+Shift+Pause on the standard PC keymap."""
+
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+SOURCE = Path(__file__).resolve().parents[1] / "xkb"
+NAME = "voice_type_pause"
+RULES = f"! model = types\n  * = +{NAME}\n! model = symbols\n  * = +{NAME}\n"
+
+
+def pause_key():
+    result = subprocess.run(
+        ["xkbcli", "dump-keymap-wayland"], check=True, text=True,
+        stdout=subprocess.PIPE, timeout=5,
+    )
+    match = re.search(r"\bkey\s+<PAUS>\s*\{([^}]*)\}", result.stdout)
+    return match.group(1) if match else ""
+
+
+def install():
+    current = pause_key()
+    if "VOICE_TYPE_PAUSE" in current:
+        return
+    if not ('"PC_CONTROL_LEVEL2"' in current and re.search(r"\[\s*Pause,\s*Break\s*\]", current)):
+        print("Keeping the existing keyboard mapping for Pause.")
+        return
+
+    folder = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "xkb"
+    rules_name = os.environ.get("XKB_DEFAULT_RULES") or "evdev"
+    if not re.fullmatch(r"[\w.-]+", rules_name) or rules_name in (".", ".."):
+        raise RuntimeError(f"Unsupported XKB rules file name: {rules_name}")
+    rules = folder / "rules" / rules_name
+    # If a legacy per-user or administrator ruleset is active, extend it just
+    # as we would the system rules. Preserve existing custom XKB behavior.
+    inherited = f"%S/{rules_name}"
+    if (Path.home() / ".xkb/rules" / rules_name).is_file():
+        inherited = f"%H/.xkb/rules/{rules_name}"
+    elif (Path(os.environ.get("XKB_CONFIG_EXTRA_PATH") or "/etc/xkb") / "rules" / rules_name).is_file():
+        inherited = f"%E/{rules_name}"
+    if rules.is_symlink():
+        raise RuntimeError(f"Keep the linked ruleset {rules} and append this block manually:\n{RULES}")
+
+    for component in ("types", "symbols"):
+        dest = folder / component / NAME
+        content = (SOURCE / component / NAME).read_bytes()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with dest.open("xb") as stream:
+                stream.write(content)
+        except FileExistsError:
+            if dest.read_bytes() != content:
+                raise RuntimeError(f"An existing custom XKB file occupies {dest}")
+
+    rules.parent.mkdir(parents=True, exist_ok=True)
+    with rules.open("a+", encoding="utf-8") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        stream.seek(0)
+        existing = stream.read()
+        if RULES not in existing:
+            if not existing:
+                stream.write(f"! include {inherited}\n")
+            stream.write(f"\n// Voice Type global dictation shortcut\n{RULES}")
+
+    # Ask the keyboard layout watcher to rebuild from its current settings.
+    subprocess.run(
+        ["busctl", "--user", "emit", "/kxkbrc", "org.kde.kconfig.notify",
+         "ConfigChanged", "a{saay}", "1", "Layout", "0"], check=True,
+    )
+    for _ in range(5):
+        if "VOICE_TYPE_PAUSE" in pause_key():
+            print("KWin has loaded the dictation shortcut key mapping.")
+            return
+        time.sleep(0.1)
+    print("Sign out and back into Plasma once to activate the new Pause key mapping.")
+
+
+if __name__ == "__main__":
+    try:
+        install()
+    except (OSError, subprocess.SubprocessError, RuntimeError) as error:
+        sys.exit(f"Pause key setup failed: {error}")
