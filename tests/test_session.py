@@ -1,12 +1,33 @@
 import asyncio
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 from type_assist.audio import AudioChunk
 from type_assist.session import Session
+from type_assist.worker import Worker
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_stats_only_sample_a_loaded_worker(self):
+        worker = Worker(Path("."), threads=1)
+        session = Session(worker, None)
+        with patch("type_assist.session.gpu_memory_bytes", return_value=1234) as sample:
+            self.assertEqual((await session.stats())["vram_bytes"], 0)
+            worker.pool = Mock()
+            self.assertIsNone((await session.stats())["vram_bytes"])  # Loading
+            sample.assert_not_called()
+            worker.pid, worker.gpu_uuid, worker.gpu_name = 42, "gpu-id", "Test GPU"
+            stats = await session.stats()
+            self.assertEqual(stats["state"], "idle")
+            self.assertEqual(stats["gpu_name"], "Test GPU")
+            self.assertTrue(stats["model_loaded"])
+            self.assertEqual(stats["vram_bytes"], 1234)
+            sample.assert_called_once_with(42, "gpu-id")
+            worker.release()
+            self.assertFalse((await session.stats())["model_loaded"])
+            self.assertEqual((await session.stats())["vram_bytes"], 0)
+
     async def test_stop_closes_mic_and_drains_phrases_in_order(self):
         heard = asyncio.Event()
         closed = asyncio.Event()
@@ -33,6 +54,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             patch("type_assist.session.type_text", writer),
         ):
             self.assertEqual(session.command("toggle"), "recording")
+            self.assertEqual(session.command("start"), "recording")
+            self.assertEqual(session.sessions_started, 1)
             await asyncio.wait_for(heard.wait(), 1)
             await asyncio.wait_for(first_output.wait(), 1)
             writer.assert_awaited_once_with("Good")
@@ -43,6 +66,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(session.command("status"), "idle")
             self.assertTrue(closed.is_set())
             self.assertEqual([call.args for call in writer.await_args_list], [("Good",), (" morning! ",)])
+            self.assertEqual(session.words_typed, 2)
             self.assertIsNotNone(session.release_timer)
         await session.close()
         worker.release.assert_called_once()

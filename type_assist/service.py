@@ -1,5 +1,6 @@
 import asyncio
 import fcntl
+import json
 import os
 from pathlib import Path
 import signal
@@ -27,7 +28,11 @@ async def serve(session: Session) -> None:
         async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             try:
                 line = await asyncio.wait_for(reader.readline(), timeout=3)
-                response = session.command(line.decode("ascii").strip())
+                command = line.decode("ascii").strip()
+                if command == "stats":
+                    response = json.dumps(await session.stats())
+                else:
+                    response = session.command(command)
             except (ValueError, RuntimeError, TimeoutError) as exc:
                 response = f"error: {exc}"
             try:

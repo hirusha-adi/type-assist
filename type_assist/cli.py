@@ -15,6 +15,7 @@ def main() -> int:
         ("start", "begin recording from the microphone"),
         ("stop", "stop recording and finish typing pending speech"),
         ("status", "show the recording state or the last error"),
+        ("stats", "show live service and GPU statistics as JSON"),
     ):
         commands.add_parser(name, help=help_text)
     device = commands.add_parser("device", help="show the hardware GPU selected for inference")

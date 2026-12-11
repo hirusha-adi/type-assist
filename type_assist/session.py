@@ -1,8 +1,10 @@
 import asyncio
 import logging
+import time
 from contextlib import aclosing
 
 from .audio import AudioChunk, CHUNK_MS, Segmenter, capture
+from .metrics import gpu_memory_bytes
 from .output import type_text
 from .worker import Worker
 
@@ -16,6 +18,29 @@ class Session:
         self.job: asyncio.Task | None = None
         self.stop_requested = asyncio.Event()
         self.release_timer: asyncio.TimerHandle | None = None
+        self.started_at = time.monotonic()
+        self.sessions_started = 0
+        self.words_typed = 0
+
+    async def stats(self) -> dict[str, str | int | bool | None]:
+        pid = self.worker.pid
+        memory = None
+        if pid is not None:
+            memory = await asyncio.to_thread(gpu_memory_bytes, pid, self.worker.gpu_uuid)
+        if self.worker.pool is None:
+            memory = 0
+        elif self.worker.pid != pid:
+            memory = None  # A different worker is now using the GPU.
+        return {
+            "state": self.state,
+            "error": self.error,
+            "uptime_seconds": int(time.monotonic() - self.started_at),
+            "words": self.words_typed,
+            "sessions": self.sessions_started,
+            "model_loaded": self.worker.pid is not None,
+            "gpu_name": self.worker.gpu_name,
+            "vram_bytes": memory,
+        }
 
     def command(self, command: str) -> str:
         if command == "status":
@@ -31,6 +56,7 @@ class Session:
                 self.stop_requested.clear()
                 self.error = ""
                 self.state = "recording"
+                self.sessions_started += 1
                 self.job = asyncio.create_task(self._run())
         elif command == "stop":
             if self.state == "recording":
@@ -82,6 +108,7 @@ class Session:
                 raise RuntimeError("The speech decoder revised words it had already committed.")
             if len(ready) > len(typed):
                 await type_text(ready[len(typed):])
+                self.words_typed += len(ready.split()) - len(typed.split())
             typed = "" if chunk.final else ready
 
     async def _run(self) -> None:
