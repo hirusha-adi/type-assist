@@ -2,25 +2,55 @@ import asyncio
 import logging
 import time
 from contextlib import aclosing
+from dataclasses import asdict
 
 from .audio import AudioChunk, CHUNK_MS, Segmenter, capture
 from .metrics import gpu_memory_bytes
 from .output import type_text
+from .settings import Settings, settings_path
 from .worker import Worker
 
 
 class Session:
     def __init__(self, worker: Worker, source: str | None):
         self.worker = worker
-        self.source = source
+        self.settings_path = settings_path()
+        self.settings = Settings.load(self.settings_path, source)
+        self._recording_settings = self.settings
         self.state = "idle"
         self.error = ""
         self.job: asyncio.Task | None = None
         self.stop_requested = asyncio.Event()
         self.release_timer: asyncio.TimerHandle | None = None
+        self._idle_since = 0.0
         self.started_at = time.monotonic()
         self.sessions_started = 0
         self.words_typed = 0
+
+    def settings_snapshot(self) -> dict[str, str | int]:
+        return asdict(self.settings)
+
+    def configure(self, values: dict) -> dict[str, str | int]:
+        settings = Settings.parse(values)
+        settings.save(self.settings_path)
+        old_delay = self.settings.idle_seconds
+        self.settings = settings
+        if self.state == "idle" and self.release_timer is not None and old_delay != settings.idle_seconds:
+            self.release_timer.cancel()
+            self._schedule_release()
+        return self.settings_snapshot()
+
+    def _release(self) -> None:
+        self.release_timer = None
+        self.worker.release()
+
+    def _schedule_release(self) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = self._idle_since + self.settings.idle_seconds
+        if deadline <= loop.time():
+            self._release()
+        else:
+            self.release_timer = loop.call_at(deadline, self._release)
 
     async def stats(self) -> dict[str, str | int | bool | None]:
         pid = self.worker.pid
@@ -53,10 +83,12 @@ class Session:
             if self.state == "idle":
                 if self.release_timer:
                     self.release_timer.cancel()
+                    self.release_timer = None
                 self.stop_requested.clear()
                 self.error = ""
                 self.state = "recording"
                 self.sessions_started += 1
+                self._recording_settings = self.settings
                 self.job = asyncio.create_task(self._run())
         elif command == "stop":
             if self.state == "recording":
@@ -67,10 +99,11 @@ class Session:
         return self.state
 
     async def _produce(self, queue: asyncio.Queue[AudioChunk | None]) -> None:
-        segmenter = Segmenter()
+        settings = self._recording_settings
+        segmenter = Segmenter(settings.pause_ms)
 
         async def record() -> None:
-            async with aclosing(capture(self.source)) as microphone:
+            async with aclosing(capture(settings.source or None)) as microphone:
                 async for frame in microphone:
                     for chunk in segmenter.feed(frame):
                         try:
@@ -128,7 +161,8 @@ class Session:
             if self.error:
                 self.worker.release()
             else:
-                self.release_timer = asyncio.get_running_loop().call_later(90, self.worker.release)
+                self._idle_since = asyncio.get_running_loop().time()
+                self._schedule_release()
 
     async def close(self) -> None:
         if self.job and not self.job.done():

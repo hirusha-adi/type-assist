@@ -1,9 +1,11 @@
 import asyncio
+import json
+import subprocess
 import sys
 import unittest
 from unittest.mock import Mock, patch
 
-from type_assist.audio import AudioChunk, CHUNK_FRAMES, FRAME_BYTES, FRAME_MS, Segmenter, capture
+from type_assist.audio import AudioChunk, CHUNK_FRAMES, FRAME_BYTES, FRAME_MS, Segmenter, capture, sources
 
 
 SILENCE = bytes(FRAME_BYTES)
@@ -42,6 +44,15 @@ class SegmenterTests(unittest.TestCase):
                          SILENCE * 9 + quiet_onset + SPEECH + SILENCE * 14 + SPEECH + SILENCE * 5)
         self.assertEqual(self.segmenter.finish(), [])
 
+    def test_configured_pause_marks_the_boundary_after_the_requested_frames(self):
+        for pause in (300, 2000):
+            with self.subTest(pause=pause):
+                self.segmenter = Segmenter(pause)
+                self.use_known_speech()
+                result = self.feed_frames([SPEECH] + [SILENCE] * (pause // FRAME_MS - 1))
+                self.assertFalse(any(chunk.final for chunk in result))
+                self.assertTrue(self.segmenter.feed(SILENCE)[-1].final)
+
     def test_sends_only_new_frames_during_speech_and_flushes_an_empty_boundary(self):
         self.segmenter._vad = Mock()
         self.segmenter._vad.is_speech.return_value = True
@@ -76,6 +87,30 @@ class SegmenterTests(unittest.TestCase):
         self.assertEqual(sum(chunk.final for chunk in results), 1)
         self.assertTrue(results[-1].final)
         self.assertTrue(b"".join(chunk.pcm for chunk in results).startswith(SPEECH * 800))
+
+
+class SourceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_visible_polls_share_a_bounded_device_query(self):
+        rows = [{"name": "mic", "description": "USB microphone"}, {"name": "monitor"}, {}]
+        with (
+            patch("type_assist.audio._source_expiry", 0.0),
+            patch("type_assist.audio.subprocess.run", return_value=Mock(stdout=json.dumps(rows))) as run,
+        ):
+            expected = [{"name": "mic", "description": "USB microphone"},
+                        {"name": "monitor", "description": "monitor"}]
+            self.assertEqual(await asyncio.gather(sources(), sources()), [expected, expected])
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], ["pactl", "--format=json", "list", "sources"])
+            self.assertLessEqual(run.call_args.kwargs["timeout"], 2.0)
+
+    async def test_missing_or_timed_out_pulse_server_still_allows_default_source(self):
+        for error in (FileNotFoundError(), subprocess.TimeoutExpired("pactl", 1)):
+            with (
+                self.subTest(error=type(error)),
+                patch("type_assist.audio._source_expiry", 0.0),
+                patch("type_assist.audio.subprocess.run", side_effect=error),
+            ):
+                self.assertEqual(await sources(), [])
 
 
 class CaptureTests(unittest.IsolatedAsyncioTestCase):

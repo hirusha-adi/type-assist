@@ -1,4 +1,6 @@
 import asyncio
+import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
@@ -9,6 +11,57 @@ from type_assist.worker import Worker
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        config_dir = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, {"XDG_CONFIG_HOME": config_dir}))
+
+    async def test_saves_settings_for_the_next_recording_and_reschedules_unload(self):
+        worker = Mock()
+        session = Session(worker, "old-mic")
+        opened = asyncio.Event()
+        sources = []
+
+        async def capture(source):
+            sources.append(source)
+            opened.set()
+            await asyncio.Event().wait()
+            yield bytes(640)
+
+        with (
+            patch("type_assist.session.capture", capture),
+            patch("type_assist.session.Segmenter") as segmenter,
+            patch.object(session, "_consume", new_callable=AsyncMock),
+        ):
+            session.command("start")
+            # Updating before the recorder task starts must still preserve its original settings.
+            values = {"source": "", "pause_ms": 300, "idle_seconds": 10}
+            self.assertEqual(session.configure(values), values)
+            await asyncio.wait_for(opened.wait(), 1)
+            self.assertEqual(sources, ["old-mic"])
+            segmenter.assert_called_once_with(700)
+            session.command("stop")
+            await asyncio.wait_for(session.job, 1)
+            first_timer = session.release_timer
+            session.configure({**values, "idle_seconds": 3})
+            self.assertTrue(first_timer.cancelled())
+            second_timer = session.release_timer
+            self.assertAlmostEqual(first_timer.when() - second_timer.when(), 7)
+            session.configure({**values, "idle_seconds": 0})
+            self.assertTrue(second_timer.cancelled())
+            self.assertIsNone(session.release_timer)
+            worker.release.assert_called_once()
+
+            opened.clear()
+            session.command("start")
+            await asyncio.wait_for(opened.wait(), 1)
+            self.assertEqual(sources, ["old-mic", None])
+            segmenter.assert_called_with(300)
+            session.command("stop")
+            await asyncio.wait_for(session.job, 1)
+            self.assertIsNone(session.release_timer)
+            self.assertEqual(worker.release.call_count, 2)
+            self.assertEqual(Session(worker, "old-mic").settings_snapshot(), {**values, "idle_seconds": 0})
+
     async def test_stats_only_sample_a_loaded_worker(self):
         worker = Worker(Path("."), threads=1)
         session = Session(worker, None)
