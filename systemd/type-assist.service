@@ -3,6 +3,7 @@ Description=Type Assist local English dictation
 PartOf=graphical-session.target
 
 [Service]
+Type=notify
 ExecStart="%h/.local/bin/type-assist" serve
 Restart=on-failure
 RestartSec=2
