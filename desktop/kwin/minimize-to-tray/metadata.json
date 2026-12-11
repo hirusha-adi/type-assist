@@ -1,0 +1,10 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "type-assist-minimize-to-tray",
+        "Name": "Minimize Type Assist to the system tray",
+        "Description": "Hide the Type Assist status window when minimized",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "javascript"
+}

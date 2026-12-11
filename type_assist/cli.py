@@ -7,9 +7,18 @@ import sys
 from .model import default_model_dir, fetch_model
 
 
+def open_window() -> None:
+    app_id = "io.github.hirusha_adi.TypeAssist.Desktop"
+    token = os.environ.get("XDG_ACTIVATION_TOKEN")
+    platform = ["1", "activation-token", "s", token] if token else ["0"]
+    # Wait for Activate to be delivered even when the launching program exits immediately.
+    os.execlp("busctl", "busctl", "--user", "--quiet", "call", app_id,
+              "/" + app_id.replace(".", "/"), "org.freedesktop.Application", "Activate", "a{sv}", *platform)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Local English dictation for KDE Wayland.")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command", help="open the desktop app when omitted")
     for name, help_text in (
         ("toggle", "start dictation or finish the current session"),
         ("start", "begin recording from the microphone"),
@@ -31,7 +40,9 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        if args.command == "download":
+        if args.command is None:
+            open_window()
+        elif args.command == "download":
             fetch_model(args.model_dir)
             print(f"Model ready in {args.model_dir}")
         elif args.command == "device":

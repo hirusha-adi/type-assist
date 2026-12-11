@@ -2,7 +2,9 @@
 
 English voice dictation for KDE Plasma on Wayland. Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Words appear at the cursor as you speak. A short pause finishes the phrase, and pressing the shortcut again stops dictation and types any remaining words. Keep the intended field focused until the final words appear.
 
-Click the **Type Assist** tray icon to open its status window. Press the microphone button to start listening, or the stop button to finish dictation. The window hides so your previous text field can receive the words. You can also right-click the tray icon and choose **Start dictation** or **Stop dictation**.
+Open **Type Assist** from the KDE application launcher, KRunner, or a terminal with `type-assist`. Opening it again brings back the same window. Press the microphone button to start listening, or the stop button to finish dictation. The window hides so your previous text field can receive the words. You can also right-click the tray icon and choose **Start dictation** or **Stop dictation**.
+
+Minimizing or closing the window sends it to the system tray and keeps dictation available. Click the icon to bring the window back. To quit the whole app, right-click the icon and choose **Exit**. This stops listening, lets the last words finish typing and releases the GPU worker. Reopen Type Assist from the launcher when you want it again.
 
 The tray shows a microphone when the service is ready, a record icon while it is listening, and a muted microphone when the service is stopped. Hover over the icon for its current state.
 
@@ -10,13 +12,13 @@ The window shows the dictation worker’s VRAM usage, GPU, model status, words t
 
 ## Install on Arch Linux
 
-Run the installer from your Plasma session. It installs the app for your user, downloads and verifies the model, registers the shortcut, and starts the dictation and tray services. Both start automatically on subsequent graphical logins.
+Run the installer from your Plasma session. It installs the app for your user, downloads and verifies the model, registers the launcher and shortcut, and starts Type Assist in the tray. Subsequent graphical logins also start it in the tray. The installer enables a per-user KWin script for Type Assist’s minimize-to-tray behavior.
 
 ```sh
 ./install.sh
 ```
 
-The desktop integration needs KWin 6.8 or newer and libei 1.6 or newer. The installer can use an existing `kwin-type` executable or build its pinned source. On a standard Plasma installation the relevant Arch packages are `python`, `uv`, `libpulse`, `pipewire-pulse`, `libei`, `libxkbcommon`, `dbus`, `gcc` and `pkgconf`. Building the native KDE tray monitor also requires `cmake`, `make`, `qt6-base`, `kstatusnotifieritem`, `kwidgetsaddons` and `kwindowsystem`. The inference runtime also needs a working Vulkan driver for your GPU, supplied by `nvidia-utils` on this machine.
+The desktop integration needs KWin 6.8 or newer and libei 1.6 or newer. The installer can use an existing `kwin-type` executable or build its pinned source. On a standard Plasma installation the relevant Arch packages are `python`, `uv`, `libpulse`, `pipewire-pulse`, `libei`, `libxkbcommon`, `dbus`, `gcc` and `pkgconf`. The native desktop application requires `cmake`, `make`, `qt6-base`, `kdbusaddons`, `kstatusnotifieritem`, `kwidgetsaddons` and `kwindowsystem`. The inference runtime also needs a working Vulkan driver for your GPU, supplied by `nvidia-utils` on this machine.
 
 If another action owns **Windows+Ctrl+Shift+Pause**, choose a binding for **Type Assist** in **System Settings → Keyboard → Shortcuts**. You can use the same settings to change the shortcut later.
 
@@ -35,6 +37,7 @@ In a real-time replay of a 7.44-second English recording on an RTX 5060 with a w
 ## CLI
 
 ```sh
+type-assist
 type-assist toggle
 type-assist start
 type-assist stop

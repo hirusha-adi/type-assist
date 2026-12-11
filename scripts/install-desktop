@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install KWin text output and the Plasma global shortcut for the current user."""
+"""Install KWin text output, the application launcher and the Plasma global shortcut."""
 
 import hashlib
 import json
@@ -14,6 +14,7 @@ import urllib.request
 
 
 DESKTOP_ID = "io.github.hirusha_adi.TypeAssist.desktop"
+APP_DESKTOP_ID = "io.github.hirusha_adi.TypeAssist.Desktop.desktop"
 SHORTCUT = "Meta+Ctrl+Shift+Pause"
 # Qt::MetaModifier | Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Pause
 SHORTCUT_KEY = 0x10000000 | 0x04000000 | 0x02000000 | 0x01000008
@@ -57,6 +58,21 @@ def accelerator_call(method, signature, *arguments):
     return None
 
 
+def install_minimize_to_tray():
+    plugin = "type-assist-minimize-to-tray"
+    source = Path(__file__).resolve().parents[1] / "desktop/kwin/minimize-to-tray"
+    data_dir = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    shutil.copytree(source, data_dir / "kwin/scripts" / plugin, dirs_exist_ok=True)
+    subprocess.run(
+        ["kwriteconfig6", "--file", "kwinrc", "--group", "Plugins", "--key", f"{plugin}Enabled", "true"],
+        check=True,
+    )
+    scripting = ["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting"]
+    # A running KWin keeps the previous script in memory across package updates.
+    subprocess.run([*scripting, "unloadScript", "s", plugin], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([*scripting, "start"], check=True)
+
+
 def install_shortcut():
     owner = accelerator_call("action", "i", str(SHORTCUT_KEY))
     available = accelerator_call("isGlobalShortcutAvailable", "is", str(SHORTCUT_KEY), DESKTOP_ID)
@@ -67,17 +83,26 @@ def install_shortcut():
     quoted = "".join("\\" + c if c in '"`$\\' else c for c in launcher)
     quoted = quoted.replace("\\", "\\\\").replace("%", "%%")
     data_dir = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    path = data_dir / "applications" / DESKTOP_ID
-    path.parent.mkdir(parents=True, exist_ok=True)
+    applications = data_dir / "applications"
+    applications.mkdir(parents=True, exist_ok=True)
     entry = (
         "[Desktop Entry]\nType=Application\nName=Type Assist\n"
         "Comment=Start or stop English dictation\nIcon=audio-input-microphone\n"
-        f'Exec="{quoted}" toggle\nTerminal=false\nStartupNotify=false\n'
-        "Categories=Utility;Accessibility;\n"
+        f'Exec="{quoted}" toggle\n'
+        "Terminal=false\nStartupNotify=false\nNoDisplay=true\n"
     )
     if use_default:
         entry += f"X-KDE-Shortcuts={SHORTCUT}\n"
-    path.write_text(entry, encoding="utf-8")
+    shortcut = applications / DESKTOP_ID
+    shortcut.write_text(entry, encoding="utf-8")
+    app = applications / APP_DESKTOP_ID
+    app.write_text(
+        "[Desktop Entry]\nType=Application\nName=Type Assist\n"
+        "Comment=View dictation status and GPU usage\nIcon=audio-input-microphone\n"
+        f'Exec="{quoted}"\n'
+        "Terminal=false\nStartupNotify=true\nCategories=Utility;Accessibility;\n",
+        encoding="utf-8",
+    )
     # Plasma monitors its locale-specific service cache. A terminal or IDE can
     # use a different locale, so rebuild with the graphical session's environment.
     subprocess.run(
@@ -94,7 +119,7 @@ def install_shortcut():
              *action, "1", "1", str(SHORTCUT_KEY)],
             check=True,
         )
-    print(f"Installed {path}")
+    print(f"Installed {app} and {shortcut}")
     if use_default:
         subprocess.run([Path(__file__).with_name("install-pause-key")], check=True)
         print(f"Default global shortcut: {SHORTCUT}. Change it in System Settings → Keyboard → Shortcuts.")
@@ -106,5 +131,6 @@ if __name__ == "__main__":
     try:
         install_typer()
         install_shortcut()
+        install_minimize_to_tray()
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(f"Desktop setup failed: {error}")

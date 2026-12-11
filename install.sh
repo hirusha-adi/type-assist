@@ -32,10 +32,13 @@ ln -sfn "$venv/bin/type-assist" "$launcher"
 "$launcher" device --warmup
 scripts/install-desktop
 
+activation=io.github.hirusha_adi.TypeAssist.Desktop.service
+install -Dm644 "desktop/$activation" "${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services/$activation"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 install -Dm644 systemd/type-assist.service "$units/type-assist.service"
 install -Dm644 systemd/type-assist-tray.service "$units/type-assist-tray.service"
 systemctl --user daemon-reload
+busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
 systemctl --user enable type-assist.service type-assist-tray.service
 systemctl --user restart type-assist.service type-assist-tray.service
-echo "Type Assist is running. Click its Plasma tray icon for status or use the shortcut to dictate."
+echo "Type Assist is running. Open it from the application launcher or use the shortcut to dictate."

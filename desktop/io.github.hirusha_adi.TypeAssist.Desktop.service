@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=io.github.hirusha_adi.TypeAssist.Desktop
+Exec=/usr/bin/systemctl --user start type-assist-tray.service
+SystemdService=type-assist-tray.service

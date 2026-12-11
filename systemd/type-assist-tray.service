@@ -1,9 +1,13 @@
 [Unit]
-Description=Type Assist Plasma tray monitor
+Description=Type Assist desktop application
 PartOf=graphical-session.target
+Wants=type-assist.service
+After=type-assist.service
 
 [Service]
-ExecStart="%h/.local/bin/type-assist-tray"
+Type=dbus
+BusName=io.github.hirusha_adi.TypeAssist.Desktop
+ExecStart="%h/.local/bin/type-assist-tray" --background
 Restart=on-failure
 RestartSec=2
 

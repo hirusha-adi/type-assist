@@ -1,13 +1,16 @@
 #include "statuswindow.h"
 
+#include <KDBusService>
 #include <KStatusNotifierItem>
 #include <KWindowSystem>
 #include <QAction>
 #include <QApplication>
+#include <QCommandLineParser>
 #include <QIcon>
 #include <QJsonDocument>
 #include <QLocalSocket>
 #include <QMenu>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QTimer>
 #include <memory>
@@ -27,6 +30,8 @@ public:
         auto *menu = new QMenu;
         dictationAction = menu->addAction("Start dictation", this, &Tray::changeDictation);
         menu->addAction(QIcon::fromTheme("dialog-information"), "Show status", this, &Tray::showWindow);
+        menu->addSeparator();
+        exitAction = menu->addAction(QIcon::fromTheme("application-exit"), "Exit", this, &Tray::exitApplication);
         item.setContextMenu(menu);
         connect(&item, &KStatusNotifierItem::activateRequested, this, &Tray::showWindow);
 
@@ -35,36 +40,55 @@ public:
         connect(&timeout, &QTimer::timeout, this, [this] {
             finish(ServiceState::Unavailable, {}, "The service did not respond in time.");
         });
+        stopTimeout.setSingleShot(true);
+        connect(&stopTimeout, &QTimer::timeout, this, [this] {
+            stopUnit.kill();
+            verifyStopped();
+        });
+        connect(&stopUnit, &QProcess::finished, this, &Tray::verifyStopped);
+        connect(&stopUnit, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                verifyStopped();
+        });
         update(ServiceState::Checking, {}, {});
         poll.start(2000);
         refresh();
     }
 
-protected:
-    bool eventFilter(QObject *object, QEvent *event) override
-    {
-        if (object == window.get() && event->type() == QEvent::Hide)
-            poll.setInterval(2000);
-        return QObject::eventFilter(object, event);
-    }
-
-private:
     void showWindow()
     {
+        if (exitPhase != ExitPhase::None)
+            return;
         if (!window) {
             window = std::make_unique<StatusWindow>(dictationAction);
             window->installEventFilter(this);
         }
-        window->updateStatus(state, stats, errorMessage);
+        window->updateStatus(state, stats, exitError.isEmpty() ? errorMessage : exitError);
         if (window->isMinimized())
             window->showNormal();
         else
             window->show();
+        KWindowSystem::updateStartupId(window->windowHandle());
         KWindowSystem::activateWindow(window->windowHandle());
         poll.setInterval(1000);
         if (!pending)
             refresh();
     }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == window.get()) {
+            if (event->type() == QEvent::WindowStateChange && window->isMinimized())
+                window->hide();
+            if (event->type() == QEvent::Hide)
+                poll.setInterval(2000);
+        }
+        return QObject::eventFilter(object, event);
+    }
+
+private:
+    enum class ExitPhase { None, Requesting, StoppingUnit, Verifying };
 
     void update(ServiceState next, QJsonObject data, QString error)
     {
@@ -76,18 +100,19 @@ private:
             dictationAction->setText(recording ? "Stop dictation" : "Start dictation");
             dictationAction->setIcon(QIcon::fromTheme(recording ? "media-playback-stop" : "audio-input-microphone"));
         }
-        dictationAction->setEnabled(next == ServiceState::Idle || next == ServiceState::Recording
-                                    || next == ServiceState::Error);
+        dictationAction->setEnabled(exitPhase == ExitPhase::None &&
+                                   (next == ServiceState::Idle || next == ServiceState::Recording
+                                    || next == ServiceState::Error));
         state = next;
         stats = std::move(data);
         errorMessage = std::move(error);
         if (window && window->isVisible())
-            window->updateStatus(state, stats, errorMessage);
+            window->updateStatus(state, stats, exitError.isEmpty() ? errorMessage : exitError);
     }
 
     void refresh()
     {
-        if (pending)
+        if (pending || exitPhase != ExitPhase::None)
             return;
         const bool detailed = window && window->isVisible() && !window->isMinimized();
         sendRequest(detailed ? "stats" : "status");
@@ -105,6 +130,32 @@ private:
             closeRequest(); // Supersede a read-only poll.
         // Send the action the user saw, even if the shortcut just changed the state.
         sendRequest(state == ServiceState::Recording ? "stop" : "start");
+    }
+
+    void exitApplication()
+    {
+        if (exitPhase != ExitPhase::None)
+            return;
+        exitPhase = ExitPhase::Requesting;
+        exitError.clear();
+        poll.stop();
+        dictationAction->setEnabled(false);
+        exitAction->setEnabled(false);
+        if (window)
+            window->hide(); // Return focus to the editor before flushing pending words.
+        if (pending)
+            closeRequest();
+        sendRequest("quit");
+    }
+
+    void verifyStopped()
+    {
+        if (exitPhase != ExitPhase::StoppingUnit)
+            return;
+        stopTimeout.stop();
+        exitPhase = ExitPhase::Verifying;
+        // systemctl can succeed for an inactive unit even if a manual daemon is running.
+        sendRequest("status");
     }
 
     void sendRequest(const QByteArray &command)
@@ -138,6 +189,15 @@ private:
     void readResponse(bool detailed)
     {
         const QByteArray line = pending->readLine().trimmed();
+        if (exitPhase == ExitPhase::Requesting) {
+            if (line == "exiting") {
+                closeRequest();
+                QCoreApplication::quit();
+            } else {
+                finish(ServiceState::Unavailable, {}, {});
+            }
+            return;
+        }
         QString status = QString::fromUtf8(line);
         QJsonObject data;
         QString error;
@@ -168,6 +228,25 @@ private:
     void finish(ServiceState next, QJsonObject data, QString error)
     {
         closeRequest();
+        if (exitPhase != ExitPhase::None && next == ServiceState::Stopped) {
+            QCoreApplication::quit();
+            return;
+        }
+        if (exitPhase == ExitPhase::Requesting) {
+            exitPhase = ExitPhase::StoppingUnit;
+            stopTimeout.start(10000);
+            stopUnit.start("systemctl", {"--user", "stop", "type-assist.service"});
+            return;
+        }
+        if (exitPhase == ExitPhase::Verifying) {
+            exitPhase = ExitPhase::None;
+            exitAction->setEnabled(true);
+            exitError = "Could not confirm the dictation service stopped. Choose Exit to try again.";
+            update(next, std::move(data), std::move(error));
+            poll.start();
+            showWindow();
+            return;
+        }
         update(next, std::move(data), std::move(error));
     }
 
@@ -183,6 +262,11 @@ private:
     const QString socketPath;
     KStatusNotifierItem item;
     QAction *dictationAction;
+    QAction *exitAction;
+    ExitPhase exitPhase = ExitPhase::None;
+    QProcess stopUnit;
+    QTimer stopTimeout;
+    QString exitError;
     QTimer poll;
     QTimer timeout;
     QLocalSocket *pending = nullptr;
@@ -195,9 +279,37 @@ private:
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
-    app.setApplicationName("type-assist-tray");
+    app.setApplicationName("TypeAssist.Desktop");
+    app.setOrganizationDomain("hirusha_adi.github.io");
+    app.setDesktopFileName("io.github.hirusha_adi.TypeAssist.Desktop");
     app.setApplicationDisplayName("Type Assist");
     app.setQuitOnLastWindowClosed(false);
-    Tray tray;
+    QCommandLineParser parser;
+    parser.addHelpOption();
+    parser.addOption({"background", "Start in the system tray."});
+    parser.process(app);
+    KDBusService service(KDBusService::Unique);
+    std::unique_ptr<Tray> tray;
+    bool showOnStartup = !parser.isSet("background");
+    QString startupToken;
+    // Tray registration can dispatch a cold D-Bus activation before the
+    // constructor returns. Preserve the token while KDBusService exposes it.
+    QObject activationReceiver;
+    QObject::connect(&service, &KDBusService::activateRequested, &activationReceiver, [&](const QStringList &arguments) {
+        if (arguments.contains("--background"))
+            return;
+        if (tray) {
+            tray->showWindow();
+        } else {
+            showOnStartup = true;
+            startupToken = qEnvironmentVariable("XDG_ACTIVATION_TOKEN");
+        }
+    });
+    tray = std::make_unique<Tray>();
+    if (showOnStartup) {
+        if (!startupToken.isEmpty())
+            KWindowSystem::setCurrentXdgActivationToken(startupToken);
+        tray->showWindow();
+    }
     return app.exec();
 }
