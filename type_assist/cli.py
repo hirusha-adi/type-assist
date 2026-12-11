@@ -62,17 +62,21 @@ def main() -> int:
                     recognizer.feed(chunk, final=False)
                 recognizer.feed(b"", final=True)
         elif args.command == "serve":
+            from .installation import Installation
             from .service import serve
             from .session import Session
             from .worker import Worker
 
             if args.threads < 1:
                 parser.error("--threads must be positive")
-            asyncio.run(serve(Session(Worker(args.model_dir, args.threads), args.source)))
+            session = Session(Worker(args.model_dir, args.threads), args.source)
+            asyncio.run(serve(session, Installation(args.model_dir)))
         else:
             from .service import request
 
             response = asyncio.run(request(args.command))
+            if args.command in ("start", "toggle") and response in ("setup", "checking-model"):
+                open_window()
             if response.startswith("error:"):
                 print(response, file=sys.stderr)
                 return 1
