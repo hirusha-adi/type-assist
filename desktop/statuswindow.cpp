@@ -1,19 +1,28 @@
 #include "statuswindow.h"
+#include "installationpage.h"
+#include "settingspage.h"
 
 #include <KTitleWidget>
 #include <QAction>
 #include <QFrame>
 #include <QGridLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLocale>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <utility>
 
 Presentation describe(ServiceState state)
 {
     switch (state) {
     case ServiceState::Stopped:
         return {"type-assist-offline", "Service stopped", "Dictation is offline"};
+    case ServiceState::Setup:
+        return {"type-assist-warning", "Service running", "Setup required"};
+    case ServiceState::Verifying:
+        return {"type-assist-finishing", "Service running", "Checking speech model"};
     case ServiceState::Idle:
         return {"io.github.hirusha_adi.TypeAssist.Desktop", "Service running", "Ready to dictate"};
     case ServiceState::Recording:
@@ -48,13 +57,23 @@ static QFont sizedFont(const QFont &base, qreal scale)
     return font;
 }
 
-StatusWindow::StatusWindow(QAction *dictationAction)
+StatusWindow::StatusWindow(QAction *dictationAction, std::function<void(QByteArray)> sendCommand)
 {
     setWindowTitle("Type Assist");
-    setMinimumWidth(350);
+    resize(520, 435);
+    auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(10, 10, 10, 10);
+    tabs = new QTabWidget;
+    outer->addWidget(tabs);
+    auto *dictation = new QWidget;
+    installation = new InstallationPage(sendCommand);
+    settings = new SettingsPage(std::move(sendCommand));
+    tabs->addTab(dictation, QIcon::fromTheme("io.github.hirusha_adi.TypeAssist.Desktop"), "Dictation");
+    tabs->addTab(installation, QIcon::fromTheme("drive-harddisk"), "Installation");
+    tabs->addTab(settings, QIcon::fromTheme("configure"), "Settings");
 
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(22, 20, 22, 20);
+    auto *layout = new QVBoxLayout(dictation);
+    layout->setContentsMargins(20, 18, 20, 18);
     layout->setSpacing(6);
     header = new KTitleWidget;
     layout->addWidget(header);
@@ -112,6 +131,19 @@ StatusWindow::StatusWindow(QAction *dictationAction)
     layout->addStretch();
 }
 
+void StatusWindow::showInstallation()
+{
+    tabs->setCurrentWidget(installation);
+}
+
+void StatusWindow::commandFinished(const QByteArray &command, const QString &error)
+{
+    if (command == "install-model")
+        installation->commandFinished(error);
+    else if (command.startsWith("settings"))
+        settings->commandFinished(error);
+}
+
 // Show the two most significant units so long-running services stay readable.
 static QString duration(qint64 seconds)
 {
@@ -128,6 +160,10 @@ static QString duration(qint64 seconds)
 
 void StatusWindow::updateStatus(ServiceState state, const QJsonObject &stats, const QString &error)
 {
+    const bool online = state != ServiceState::Stopped && state != ServiceState::Unavailable && state != ServiceState::Checking;
+    const bool dictating = state == ServiceState::Recording || state == ServiceState::Finishing;
+    installation->updateModel(stats.value("installation").toObject(), stats.value("gpu_device"), online, dictating);
+    settings->updateSettings(stats.value("settings").toObject(), stats.value("sources").toArray(), online);
     const auto info = describe(state);
     header->setText(info.service);
     header->setComment(info.activity);
@@ -142,7 +178,7 @@ void StatusWindow::updateStatus(ServiceState state, const QJsonObject &stats, co
         memory = count == 0 ? QStringLiteral("0 MiB") : locale.formattedDataSize(count, 1);
     }
     vram->setText(memory);
-    gpu->setText(stats.value("gpu_name").toString());
+    gpu->setText(stats.value("gpu_name").toString(stats.value("gpu_device").toObject().value("name").toString()));
     gpu->setVisible(!gpu->text().isEmpty());
 
     const auto loaded = stats.value("model_loaded");

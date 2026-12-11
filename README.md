@@ -12,11 +12,15 @@ The window shows the dictation worker’s VRAM usage, GPU, model status, words t
 
 ## Install on Arch Linux
 
-Run the installer from your Plasma session. It installs the app for your user, downloads and verifies the model, registers the launcher and shortcut, and starts Type Assist in the tray. Subsequent graphical logins also start it in the tray. The installer enables a per-user KWin script for Type Assist’s minimize-to-tray behavior.
+Run the installer from your Plasma session. It installs the app for your user, registers the launcher and shortcut, enables a per-user KWin script for minimizing to the tray, and opens Type Assist. Later graphical logins start it in the tray.
 
 ```sh
 ./install.sh
 ```
+
+On first launch, **Installation** shows the English speech model, its format, download size, file location, and detected Vulkan GPU. Click **Download model** to fetch NVIDIA Parakeet Unified 0.6B (GGUF Q8_0, about 698 MiB). You can close the window to the tray during the download. The app verifies the SHA-256 checksum before enabling dictation. An existing copy is checked locally and reused. **Verify and repair** checks it again and replaces a damaged file.
+
+Under **Settings**, choose the microphone, how long a pause ends a phrase (300–2000 ms), and how long the idle model stays in VRAM (0–600 seconds). Click **Save settings**. Audio input and pause changes apply to your next dictation session. Setting the VRAM delay to zero releases the model as soon as dictation finishes. Preferences are saved in `$XDG_CONFIG_HOME/type-assist/settings.json` (normally `~/.config/type-assist/settings.json`).
 
 The desktop integration needs KWin 6.8 or newer and libei 1.6 or newer. The installer can use an existing `kwin-type` executable or build its pinned source. On a standard Plasma installation the relevant Arch packages are `python`, `uv`, `libpulse`, `pipewire-pulse`, `libei`, `libxkbcommon`, `dbus`, `gcc` and `pkgconf`. The native desktop application requires `cmake`, `make`, `qt6-base`, `kdbusaddons`, `kstatusnotifieritem`, `kwidgetsaddons` and `kwindowsystem`. The inference runtime also needs a working Vulkan driver for your GPU, supplied by `nvidia-utils` on this machine.
 
@@ -27,12 +31,12 @@ On the standard PC layout, holding Ctrl turns Pause into Break. The installer us
 ## How it works
 
 - The shortcut opens the default microphone through PipeWire's PulseAudio interface. WebRTC voice activity detection keeps 200 ms of audio from before speech starts, so a quiet onset can still be recognized. Once speech starts, the app feeds new audio to the GPU in 160 ms chunks.
-- NVIDIA's **Parakeet Unified English 0.6B** runs locally with Q8 weights. Its streaming decoder carries context across chunks and uses 320 ms of upcoming audio to help recognize words and punctuation. The model stays warm between phrases and unloads after 90 seconds of idle time. [Model card](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) · [Native streaming implementation](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/docs/models/parakeet-unified-en-0.6b.md#streaming)
-- KWin types newly committed words as they become available. The latest word stays buffered until the next word begins, leaving room for punctuation. After roughly 0.8 seconds of quiet, or when you stop, the decoder finishes the tail and the app adds a space. Continuous speech starts a fresh decoding window at 20 seconds. The model chooses punctuation from the speech, so a pause can leave a phrase open.
+- NVIDIA's **Parakeet Unified English 0.6B** runs locally with Q8 weights. Its streaming decoder carries context across chunks and uses 320 ms of upcoming audio to help recognize words and punctuation. The model stays warm between phrases and unloads after 90 seconds of idle time by default. [Model card](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) · [Native streaming implementation](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/docs/models/parakeet-unified-en-0.6b.md#streaming)
+- KWin types newly committed words as they become available. The latest word stays buffered until the next word begins, leaving room for punctuation. After the configured pause (700 ms by default), or when you stop, the decoder finishes the tail and the app adds a space. Continuous speech starts a fresh decoding window at 20 seconds. The model chooses punctuation from the speech, so a pause can leave a phrase open.
 - Native Wayland text fields support Unicode. For apps using KWin's keyboard-event fallback, including XWayland apps, the active keyboard layout can limit which characters appear. The clipboard stays available for normal use. [kwin-type](https://git.zx2c4.com/kwin-type/about/)
 - Audio and transcripts stay in memory. Dictation works offline after installation. Stopping dictation releases the microphone while any queued phrases finish typing.
 
-In a real-time replay of a 7.44-second English recording on an RTX 5060 with a warm driver cache, the first words appeared about 1.6 seconds from the start of the audio. The app returned to idle about 0.16 seconds after stop. A separate run of 25 consecutive phrases of roughly 20 seconds each peaked at 1.68 GiB of GPU memory. The installer runs eight seconds of synthetic input through the decoder to prepare the GPU driver's shader cache. The first use after installation or a GPU driver update can take longer.
+In a real-time replay of a 7.44-second English recording on an RTX 5060 with a warm driver cache, the first words appeared about 1.6 seconds from the start of the audio. The app returned to idle about 0.16 seconds after stop. A separate run of 25 consecutive phrases of roughly 20 seconds each peaked at 1.68 GiB of GPU memory. The first use after installation or a driver update can take longer while the GPU builds its shader cache. After installing the model, `type-assist device --warmup` can prepare that cache in advance.
 
 ## CLI
 
@@ -46,9 +50,9 @@ type-assist stats
 type-assist device
 ```
 
-`status` reports `idle`, `recording`, `finishing`, or the most recent error. `stats` prints the live service and GPU statistics as JSON. Use `type-assist download` to verify or repair the installed model. The executable lives at `~/.local/bin/type-assist`. If your shell cannot find it, invoke the full path or add `~/.local/bin` to `PATH`.
+`status` reports `setup`, `checking-model`, `idle`, `recording`, `finishing`, or the latest error. `stats` prints service statistics, installation progress, GPU details and settings as JSON. Use `type-assist download` to verify or repair the installed model. The executable lives at `~/.local/bin/type-assist`. If your shell cannot find it, invoke the full path or add `~/.local/bin` to `PATH`.
 
-To select a particular mic, list the sources with `pactl list short sources`, run `systemctl --user edit type-assist.service`, and set its name in the override.
+For a managed deployment, `TYPE_ASSIST_SOURCE` provides the initial microphone selection until the user saves settings. List source names with `pactl list short sources` and set the environment variable with `systemctl --user edit type-assist.service`.
 
 ```ini
 [Service]

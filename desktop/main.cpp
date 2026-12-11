@@ -60,10 +60,14 @@ public:
         if (exitPhase != ExitPhase::None)
             return;
         if (!window) {
-            window = std::make_unique<StatusWindow>(dictationAction);
+            window = std::make_unique<StatusWindow>(dictationAction, [this](QByteArray command) {
+                submitWindowCommand(command);
+            });
             window->installEventFilter(this);
         }
         window->updateStatus(state, stats, exitError.isEmpty() ? errorMessage : exitError);
+        if (state == ServiceState::Setup)
+            window->showInstallation();
         if (window->isMinimized())
             window->showNormal();
         else
@@ -71,8 +75,10 @@ public:
         KWindowSystem::updateStartupId(window->windowHandle());
         KWindowSystem::activateWindow(window->windowHandle());
         poll.setInterval(1000);
-        if (!pending)
-            refresh();
+        // Opening the window needs the full snapshot, even if the tray was polling.
+        if (pending && pendingCommand == "status")
+            closeRequest();
+        refresh();
     }
 
 protected:
@@ -97,17 +103,26 @@ private:
             item.setIconByName(info.icon);
             item.setToolTip(info.icon, "Type Assist", info.service + " · " + info.activity);
             const bool recording = next == ServiceState::Recording;
-            dictationAction->setText(recording ? "Stop dictation" : "Start dictation");
+            if (next == ServiceState::Setup)
+                dictationAction->setText("Set up dictation");
+            else
+                dictationAction->setText(recording ? "Stop dictation" : "Start dictation");
             dictationAction->setIcon(recording ? QIcon::fromTheme("media-playback-stop") : QApplication::windowIcon());
         }
         dictationAction->setEnabled(exitPhase == ExitPhase::None &&
                                    (next == ServiceState::Idle || next == ServiceState::Recording
-                                    || next == ServiceState::Error));
+                                    || next == ServiceState::Error || next == ServiceState::Setup));
         state = next;
         stats = std::move(data);
         errorMessage = std::move(error);
-        if (window && window->isVisible())
+        if (window && window->isVisible()) {
             window->updateStatus(state, stats, exitError.isEmpty() ? errorMessage : exitError);
+            if (!initialTabChosen && stats.contains("installation") && next != ServiceState::Verifying) {
+                initialTabChosen = true;
+                if (next == ServiceState::Setup)
+                    window->showInstallation();
+            }
+        }
     }
 
     void refresh()
@@ -122,6 +137,10 @@ private:
     {
         if (!dictationAction->isEnabled())
             return;
+        if (state == ServiceState::Setup) {
+            showWindow();
+            return;
+        }
         dictationAction->setEnabled(false);
         // Give the editor focus before the daemon starts or flushes its last words.
         if (window)
@@ -130,6 +149,23 @@ private:
             closeRequest(); // Supersede a read-only poll.
         // Send the action the user saw, even if the shortcut just changed the state.
         sendRequest(state == ServiceState::Recording ? "stop" : "start");
+    }
+
+    void submitWindowCommand(const QByteArray &command)
+    {
+        if (exitPhase != ExitPhase::None || (pending && pendingCommand != "status" && pendingCommand != "stats")) {
+            window->commandFinished(command, "Another request is in progress. Try again in a moment.");
+            return;
+        }
+        if (pending)
+            closeRequest();
+        dictationAction->setEnabled(false);
+        sendRequest(command);
+    }
+
+    bool isWindowCommand() const
+    {
+        return pendingCommand == "install-model" || pendingCommand.startsWith("settings ");
     }
 
     void exitApplication()
@@ -143,8 +179,11 @@ private:
         exitAction->setEnabled(false);
         if (window)
             window->hide(); // Return focus to the editor before flushing pending words.
-        if (pending)
+        if (pending) {
+            if (isWindowCommand())
+                window->commandFinished(pendingCommand, "Type Assist is exiting.");
             closeRequest();
+        }
         sendRequest("quit");
     }
 
@@ -160,6 +199,7 @@ private:
 
     void sendRequest(const QByteArray &command)
     {
+        pendingCommand = command;
         const bool detailed = command == "stats";
         pending = new QLocalSocket(this);
         pending->setReadBufferSize(65536);
@@ -199,6 +239,14 @@ private:
             return;
         }
         QString status = QString::fromUtf8(line);
+        if (isWindowCommand()) {
+            const QByteArray command = pendingCommand;
+            closeRequest();
+            window->commandFinished(command, status == "ok" ? QString() :
+                                    (status.startsWith("error: ") ? status.mid(7) : "Unexpected service reply."));
+            refresh();
+            return;
+        }
         QJsonObject data;
         QString error;
         if (status.startsWith("error:")) {
@@ -218,6 +266,10 @@ private:
             next = ServiceState::Recording;
         else if (status == "finishing")
             next = ServiceState::Finishing;
+        else if (status == "setup")
+            next = ServiceState::Setup;
+        else if (status == "checking-model")
+            next = ServiceState::Verifying;
         else {
             finish(ServiceState::Unavailable, {}, "The service returned an unrecognized status.");
             return;
@@ -227,6 +279,8 @@ private:
 
     void finish(ServiceState next, QJsonObject data, QString error)
     {
+        if (isWindowCommand())
+            window->commandFinished(pendingCommand, error.isEmpty() ? "The dictation service is offline." : error);
         closeRequest();
         if (exitPhase != ExitPhase::None && next == ServiceState::Stopped) {
             QCoreApplication::quit();
@@ -257,6 +311,7 @@ private:
         pending->abort();
         pending->deleteLater();
         pending = nullptr;
+        pendingCommand.clear();
     }
 
     const QString socketPath;
@@ -270,7 +325,9 @@ private:
     QTimer poll;
     QTimer timeout;
     QLocalSocket *pending = nullptr;
+    QByteArray pendingCommand;
     std::unique_ptr<StatusWindow> window;
+    bool initialTabChosen = false;
     ServiceState state = ServiceState::Checking;
     QJsonObject stats;
     QString errorMessage;

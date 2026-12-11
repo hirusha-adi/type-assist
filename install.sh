@@ -27,9 +27,6 @@ fi
 
 mkdir -p "$HOME/.local/bin"
 ln -sfn "$venv/bin/type-assist" "$launcher"
-"$launcher" device
-"$launcher" download
-"$launcher" device --warmup
 scripts/install-desktop
 
 activation=io.github.hirusha_adi.TypeAssist.Desktop.service
@@ -41,4 +38,5 @@ systemctl --user daemon-reload
 busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
 systemctl --user enable type-assist.service type-assist-tray.service
 systemctl --user restart type-assist.service type-assist-tray.service
-echo "Type Assist is running. Open it from the application launcher or use the shortcut to dictate."
+"$launcher"
+echo "Type Assist is open. The Installation tab manages the local English speech model."
