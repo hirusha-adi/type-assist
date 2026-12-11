@@ -1,11 +1,14 @@
 #include "statuswindow.h"
 
 #include <KTitleWidget>
+#include <QAction>
 #include <QFrame>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QLocale>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 Presentation describe(ServiceState state)
@@ -47,7 +50,7 @@ static QFont sizedFont(const QFont &base, qreal scale)
     return font;
 }
 
-StatusWindow::StatusWindow()
+StatusWindow::StatusWindow(QAction *dictationAction)
 {
     setWindowTitle("Type Assist");
     setWindowIcon(QIcon::fromTheme("audio-input-microphone"));
@@ -56,9 +59,22 @@ StatusWindow::StatusWindow()
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(22, 20, 22, 20);
     layout->setSpacing(6);
+    auto *headerRow = new QHBoxLayout;
+    auto *microphone = new QToolButton;
+    microphone->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    microphone->setIconSize({36, 36});
+    microphone->setMinimumSize(50, 50);
+    microphone->setFocusPolicy(Qt::StrongFocus);
+    microphone->setDefaultAction(dictationAction);
+    auto updateName = [microphone, dictationAction] {
+        microphone->setAccessibleName(dictationAction->text());
+    };
+    connect(dictationAction, &QAction::changed, microphone, updateName);
+    updateName();
+    headerRow->addWidget(microphone, 0, Qt::AlignVCenter);
     header = new KTitleWidget;
-    header->setIconSize({40, 40});
-    layout->addWidget(header);
+    headerRow->addWidget(header, 1);
+    layout->addLayout(headerRow);
     layout->addSpacing(12);
 
     layout->addWidget(label("Dictation VRAM"));
@@ -120,7 +136,6 @@ void StatusWindow::updateStatus(ServiceState state, const QJsonObject &stats, co
     const auto info = describe(state);
     header->setText(info.service);
     header->setComment(info.activity);
-    header->setIcon(QIcon::fromTheme(info.icon), KTitleWidget::ImageLeft);
 
     const bool haveStats = !stats.isEmpty();
     const QString unknown = QStringLiteral("—");

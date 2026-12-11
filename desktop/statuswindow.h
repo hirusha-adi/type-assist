@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QWidget>
 
+class QAction;
 class QLabel;
 class KTitleWidget;
 
@@ -16,7 +17,7 @@ Presentation describe(ServiceState state);
 
 class StatusWindow : public QWidget {
 public:
-    StatusWindow();
+    explicit StatusWindow(QAction *dictationAction);
     void updateStatus(ServiceState state, const QJsonObject &stats, const QString &error);
 
 private:

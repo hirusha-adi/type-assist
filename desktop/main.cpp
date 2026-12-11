@@ -2,6 +2,7 @@
 
 #include <KStatusNotifierItem>
 #include <KWindowSystem>
+#include <QAction>
 #include <QApplication>
 #include <QIcon>
 #include <QJsonDocument>
@@ -24,6 +25,7 @@ public:
         // Passive tray items may disappear from Plasma when the service stops.
         item.setStatus(KStatusNotifierItem::Active);
         auto *menu = new QMenu;
+        dictationAction = menu->addAction("Start dictation", this, &Tray::changeDictation);
         menu->addAction(QIcon::fromTheme("dialog-information"), "Show status", this, &Tray::showWindow);
         item.setContextMenu(menu);
         connect(&item, &KStatusNotifierItem::activateRequested, this, &Tray::showWindow);
@@ -50,7 +52,7 @@ private:
     void showWindow()
     {
         if (!window) {
-            window = std::make_unique<StatusWindow>();
+            window = std::make_unique<StatusWindow>(dictationAction);
             window->installEventFilter(this);
         }
         window->updateStatus(state, stats, errorMessage);
@@ -70,7 +72,12 @@ private:
         if (item.iconName() != info.icon || state != next) {
             item.setIconByName(info.icon);
             item.setToolTip(info.icon, "Type Assist", info.service + " · " + info.activity);
+            const bool recording = next == ServiceState::Recording;
+            dictationAction->setText(recording ? "Stop dictation" : "Start dictation");
+            dictationAction->setIcon(QIcon::fromTheme(recording ? "media-playback-stop" : "audio-input-microphone"));
         }
+        dictationAction->setEnabled(next == ServiceState::Idle || next == ServiceState::Recording
+                                    || next == ServiceState::Error);
         state = next;
         stats = std::move(data);
         errorMessage = std::move(error);
@@ -83,10 +90,30 @@ private:
         if (pending)
             return;
         const bool detailed = window && window->isVisible() && !window->isMinimized();
+        sendRequest(detailed ? "stats" : "status");
+    }
+
+    void changeDictation()
+    {
+        if (!dictationAction->isEnabled())
+            return;
+        dictationAction->setEnabled(false);
+        // Give the editor focus before the daemon starts or flushes its last words.
+        if (window)
+            window->hide();
+        if (pending)
+            closeRequest(); // Supersede a read-only poll.
+        // Send the action the user saw, even if the shortcut just changed the state.
+        sendRequest(state == ServiceState::Recording ? "stop" : "start");
+    }
+
+    void sendRequest(const QByteArray &command)
+    {
+        const bool detailed = command == "stats";
         pending = new QLocalSocket(this);
         pending->setReadBufferSize(65536);
-        connect(pending, &QLocalSocket::connected, this, [this, detailed] {
-            pending->write(detailed ? "stats\n" : "status\n");
+        connect(pending, &QLocalSocket::connected, this, [this, command] {
+            pending->write(command + '\n');
         });
         connect(pending, &QLocalSocket::readyRead, this, [this, detailed] {
             if (pending->canReadLine())
@@ -140,16 +167,22 @@ private:
 
     void finish(ServiceState next, QJsonObject data, QString error)
     {
+        closeRequest();
+        update(next, std::move(data), std::move(error));
+    }
+
+    void closeRequest()
+    {
         timeout.stop();
         pending->disconnect(this);
         pending->abort();
         pending->deleteLater();
         pending = nullptr;
-        update(next, std::move(data), std::move(error));
     }
 
     const QString socketPath;
     KStatusNotifierItem item;
+    QAction *dictationAction;
     QTimer poll;
     QTimer timeout;
     QLocalSocket *pending = nullptr;
