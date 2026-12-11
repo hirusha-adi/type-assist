@@ -29,27 +29,82 @@ def notify_systemd(message: bytes) -> None:
             channel.sendto(message, address)
 
 
-async def probe_gpu() -> dict[str, str]:
+async def probe_gpu() -> dict[str, str | int]:
     """Probe in a short-lived process so opening setup leaves the GPU free."""
     process = None
     try:
         process = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "type_assist", "device",
+            sys.executable, "-m", "type_assist", "device", "--json",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
         output, errors = await asyncio.wait_for(process.communicate(), timeout=8)
         if process.returncode == 0:
-            return {"name": output.decode(errors="replace").strip(), "error": ""}
+            return {**json.loads(output), "error": ""}
         lines = errors.decode(errors="replace").strip().splitlines()
         detail = lines[-1].removeprefix("type-assist: ") if lines else "Check your Vulkan driver."
         return {"name": "", "error": detail}
-    except (OSError, TimeoutError) as exc:
+    except (OSError, ValueError, TimeoutError) as exc:
         return {"name": "", "error": str(exc) or "GPU detection timed out. Check your Vulkan driver."}
     finally:
         if process is not None and process.returncode is None:
             with suppress(ProcessLookupError):
                 process.kill()
             await process.communicate()
+
+
+async def stream_test(session: Session, state: str, reader: asyncio.StreamReader,
+                      writer: asyncio.StreamWriter) -> None:
+    """Only this connection receives the preview. Closing it releases the microphone."""
+    job = None
+    stop = None
+    connected = True
+
+    async def send(**event: str) -> None:
+        writer.write((json.dumps(event, ensure_ascii=False) + "\n").encode())
+        await asyncio.wait_for(writer.drain(), timeout=3)
+
+    async def emit(text: str) -> None:
+        nonlocal connected
+        if connected:
+            try:
+                await send(text=text)
+            except (ConnectionError, TimeoutError):
+                connected = False
+                session.command("stop")
+
+    try:
+        if state == "setup":
+            raise RuntimeError("Complete model and GPU setup on the Installation page before testing.")
+        if state == "checking-model":
+            raise RuntimeError("The speech model is being verified. Try again when it is ready.")
+        job = session.start_preview(emit)
+        await send(state="recording")
+        stop = asyncio.create_task(reader.readline())
+        await asyncio.wait((job, stop), return_when=asyncio.FIRST_COMPLETED)
+        if stop.done():
+            # EOF or a malformed message also ends capture. Never redirect tail words.
+            connected = stop.result() == b"stop\n"
+            if not job.done():
+                session.command("stop")
+        error = await asyncio.shield(job)
+        if connected:
+            if error:
+                await send(error=error)
+            else:
+                await send(state="idle")
+    except RuntimeError as exc:
+        with suppress(ConnectionError, TimeoutError):
+            await send(error=str(exc))
+    except (ConnectionError, TimeoutError, ValueError):
+        pass
+    finally:
+        connected = False
+        if job is not None and not job.done() and session.job is job:
+            session.command("stop")
+        if stop is not None:
+            stop.cancel()
+            await asyncio.gather(stop, return_exceptions=True)
+        writer.close()
 
 
 async def serve(session: Session, installation: Installation) -> None:
@@ -95,6 +150,9 @@ async def serve(session: Session, installation: Installation) -> None:
                     response = "exiting"
                 elif done.is_set():
                     response = "error: Type Assist is exiting."
+                elif command == "test-dictation":
+                    await stream_test(session, public_state(), reader, writer)
+                    return
                 elif command == "stats":
                     if gpu_probe is None or (gpu_probe.done() and gpu_info and gpu_info["error"]
                                              and loop.time() >= next_gpu_check):

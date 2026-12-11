@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import asdict
 
@@ -17,6 +18,7 @@ class Session:
         self.settings_path = settings_path()
         self.settings = Settings.load(self.settings_path, source)
         self._recording_settings = self.settings
+        self._preview: Callable[[str], Awaitable[None]] | None = None
         self.state = "idle"
         self.error = ""
         self.job: asyncio.Task | None = None
@@ -67,10 +69,30 @@ class Session:
             "uptime_seconds": int(time.monotonic() - self.started_at),
             "words": self.words_typed,
             "sessions": self.sessions_started,
+            "test_active": self._preview is not None,
             "model_loaded": self.worker.pid is not None,
             "gpu_name": self.worker.gpu_name,
             "vram_bytes": memory,
         }
+
+    def _start(self, preview: Callable[[str], Awaitable[None]] | None = None) -> asyncio.Task:
+        if self.release_timer:
+            self.release_timer.cancel()
+            self.release_timer = None
+        self.stop_requested.clear()
+        self.error = ""
+        self.state = "recording"
+        self._preview = preview
+        if preview is None:
+            self.sessions_started += 1
+        self._recording_settings = self.settings
+        self.job = asyncio.create_task(self._run())
+        return self.job
+
+    def start_preview(self, emit: Callable[[str], Awaitable[None]]) -> asyncio.Task:
+        if self.state != "idle":
+            raise RuntimeError("Finish the current dictation before starting a test.")
+        return self._start(emit)
 
     def command(self, command: str) -> str:
         if command == "status":
@@ -80,16 +102,10 @@ class Session:
         if command == "start":
             if self.state == "finishing":
                 raise RuntimeError("Finishing the previous phrase. Try again in a moment.")
+            if self._preview is not None:
+                raise RuntimeError("Stop the dictation test before starting regular dictation.")
             if self.state == "idle":
-                if self.release_timer:
-                    self.release_timer.cancel()
-                    self.release_timer = None
-                self.stop_requested.clear()
-                self.error = ""
-                self.state = "recording"
-                self.sessions_started += 1
-                self._recording_settings = self.settings
-                self.job = asyncio.create_task(self._run())
+                self._start()
         elif command == "stop":
             if self.state == "recording":
                 self.state = "finishing"
@@ -140,11 +156,15 @@ class Session:
             if not ready.startswith(typed):
                 raise RuntimeError("The speech decoder revised words it had already committed.")
             if len(ready) > len(typed):
-                await type_text(ready[len(typed):])
-                self.words_typed += len(ready.split()) - len(typed.split())
+                addition = ready[len(typed):]
+                if self._preview is not None:
+                    await self._preview(addition)
+                else:
+                    await type_text(addition)
+                    self.words_typed += len(ready.split()) - len(typed.split())
             typed = "" if chunk.final else ready
 
-    async def _run(self) -> None:
+    async def _run(self) -> str:
         # One producer records continuously while one consumer inserts results in order.
         # Leave room for a cold GPU start without dropping audio; bound the
         # backlog if inference or the focused application can't keep up.
@@ -157,12 +177,14 @@ class Session:
             self.error = str(errors.exceptions[0]) or type(errors.exceptions[0]).__name__
             logging.error("Dictation stopped: %s", self.error)
         finally:
+            self._preview = None
             self.state = "idle"
             if self.error:
                 self.worker.release()
             else:
                 self._idle_since = asyncio.get_running_loop().time()
                 self._schedule_release()
+        return self.error
 
     async def close(self) -> None:
         if self.job and not self.job.done():

@@ -1,4 +1,5 @@
 import argparse
+import json
 import asyncio
 import os
 from pathlib import Path
@@ -28,7 +29,9 @@ def main() -> int:
     ):
         commands.add_parser(name, help=help_text)
     device = commands.add_parser("device", help="show the hardware GPU selected for inference")
-    device.add_argument("--warmup", action="store_true",
+    report = device.add_mutually_exclusive_group()
+    report.add_argument("--json", action="store_true", help="show the selected GPU and its memory capacity as JSON")
+    report.add_argument("--warmup", action="store_true",
                         help="run a synthetic phrase to initialize the GPU driver cache")
     download = commands.add_parser("download", help="download and verify the English model")
     daemon = commands.add_parser("serve", help="run the dictation service in the foreground")
@@ -49,7 +52,11 @@ def main() -> int:
             from .asr import Recognizer, gpu_device
 
             device = gpu_device()
-            print(f"{device.description} ({device.kind})")
+            name = f"{device.description} ({device.kind})"
+            if args.json:
+                print(json.dumps({"name": name, "memory_total": device.memory_total}))
+                return 0
+            print(name)
             if args.warmup:
                 from .audio import CHUNK_FRAMES, FRAME_BYTES
 
