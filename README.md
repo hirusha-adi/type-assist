@@ -1,4 +1,4 @@
-# Type Assist
+# ![Type Assist — Local voice dictation](docs/type-assist-banner.png)
 
 Type Assist types English speech into the focused text field on KDE Plasma Wayland. Speech recognition runs locally on your GPU.
 

@@ -28,6 +28,7 @@ for component in desktop installer; do
 done
 install -Dm755 "$work/build/installer/type-assist-setup" "$bundle/Install Type Assist"
 install -m644 README.md "$bundle/README.md"
+install -Dm644 docs/type-assist-banner.png "$bundle/docs/type-assist-banner.png"
 install -Dm755 "$work/build/desktop/type-assist-tray" "$app/prebuilt/type-assist-tray"
 scripts/install-desktop --build-typer "$app/prebuilt/kwin-type" \
     --source-copy "$bundle/third-party/kwin-type/kwin-type.c"
