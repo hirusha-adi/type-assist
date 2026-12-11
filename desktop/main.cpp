@@ -1,4 +1,5 @@
 #include "statuswindow.h"
+#include "editorfocus.h"
 
 #include <KDBusService>
 #include <KStatusNotifierItem>
@@ -127,7 +128,7 @@ private:
 
     void refresh()
     {
-        if (pending || exitPhase != ExitPhase::None)
+        if (pending || restoringEditor || exitPhase != ExitPhase::None)
             return;
         const bool detailed = window && window->isVisible() && !window->isMinimized();
         sendRequest(detailed ? "stats" : "status");
@@ -142,9 +143,6 @@ private:
             return;
         }
         dictationAction->setEnabled(false);
-        // Give the editor focus before the daemon starts or flushes its last words.
-        if (window)
-            window->hide();
         if (pending)
             closeRequest(); // Supersede a read-only poll.
         // Send the action the user saw, even if the shortcut just changed the state.
@@ -153,14 +151,24 @@ private:
 
     void submitWindowCommand(const QByteArray &command)
     {
-        if (exitPhase != ExitPhase::None || (pending && pendingCommand != "status" && pendingCommand != "stats")) {
+        if (exitPhase != ExitPhase::None || restoringEditor || (pending && pendingCommand != "status" && pendingCommand != "stats")) {
             window->commandFinished(command, "Another request is in progress. Try again in a moment.");
             return;
         }
         if (pending)
             closeRequest();
         dictationAction->setEnabled(false);
-        sendRequest(command);
+        if (command == "stop" && !stats.value("test_active").toBool()) {
+            // A sidebar click can take focus from the field receiving this phrase.
+            restoringEditor = true;
+            restoreEditorForStop(window.get(), [this] {
+                restoringEditor = false;
+                if (exitPhase == ExitPhase::None)
+                    sendRequest("stop");
+            });
+        } else {
+            sendRequest(command);
+        }
     }
 
     bool isWindowCommand() const
@@ -274,7 +282,12 @@ private:
             finish(ServiceState::Unavailable, {}, "The service returned an unrecognized status.");
             return;
         }
+        const bool changedDictation = pendingCommand == "start" || pendingCommand == "stop";
+        if (changedDictation && window && window->isVisible())
+            data = stats; // The acknowledgement contains only the state. Keep the last readings until refresh.
         finish(next, std::move(data), std::move(error));
+        if (changedDictation && window && window->isVisible())
+            refresh();
     }
 
     void finish(ServiceState next, QJsonObject data, QString error)
@@ -328,6 +341,7 @@ private:
     QByteArray pendingCommand;
     std::unique_ptr<StatusWindow> window;
     bool initialTabChosen = false;
+    bool restoringEditor = false;
     ServiceState state = ServiceState::Checking;
     QJsonObject stats;
     QString errorMessage;

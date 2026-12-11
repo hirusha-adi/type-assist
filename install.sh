@@ -91,7 +91,7 @@ find_uv() {
 }
 uv_bin=$(find_uv)
 packages=('python>=3.11' libpulse 'kwin>=6.8' 'libei>=1.6' 'dbus>=1.6' libxkbcommon
-          vulkan-icd-loader qt6-svg kdbusaddons kstatusnotifieritem kwidgetsaddons
+          vulkan-icd-loader qt6-svg kdbusaddons kstatusnotifieritem
           kwindowsystem kservice kconfig)
 if $prebuilt; then
     # The distributed tray links to QtCore's Qt_6.12 symbol.

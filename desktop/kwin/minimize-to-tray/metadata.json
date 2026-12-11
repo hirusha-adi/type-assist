@@ -2,9 +2,9 @@
     "KPackageStructure": "KWin/Script",
     "KPlugin": {
         "Id": "type-assist-minimize-to-tray",
-        "Name": "Minimize Type Assist to the system tray",
-        "Description": "Hide the Type Assist status window when minimized",
-        "Version": "1.0"
+        "Name": "Type Assist window integration",
+        "Description": "Minimize Type Assist to the tray and return focus to the dictation editor",
+        "Version": "1.1"
     },
     "X-Plasma-API": "javascript"
 }

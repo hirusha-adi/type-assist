@@ -1,7 +1,6 @@
 #include "installationpage.h"
+#include "settingscard.h"
 
-#include <KTitleWidget>
-#include <QFormLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
@@ -14,30 +13,18 @@
 InstallationPage::InstallationPage(std::function<void(QByteArray)> sendCommand)
 {
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(20, 18, 20, 18);
-    layout->setSpacing(12);
-    heading = new KTitleWidget;
-    layout->addWidget(heading);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(14);
 
-    auto *details = new QFormLayout;
-    details->setRowWrapPolicy(QFormLayout::WrapLongRows);
-    details->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    details->setVerticalSpacing(10);
-    auto addDetail = [details](const QString &name) {
-        auto *value = new QLabel;
-        value->setTextFormat(Qt::PlainText);
-        value->setWordWrap(true);
-        details->addRow(name, value);
-        return value;
-    };
-    language = addDetail("Language");
-    format = addDetail("Model format");
-    size = addDetail("Model size");
-    gpu = addDetail("GPU device");
+    auto *files = new SettingsCard("Model files");
+    installationStatus = files->addValue("Installation status");
+    size = files->addValue("Download size");
     path = new QLineEdit;
     path->setReadOnly(true);
-    details->addRow("Model file", path);
-    layout->addLayout(details);
+    path->setAccessibleName("Model file");
+    path->setMinimumWidth(fontMetrics().horizontalAdvance(QLatin1Char('n')) * 27);
+    files->addRow("Model &file", "Location of the local model.", path);
+    layout->addWidget(files);
 
     progress = new QProgressBar;
     progress->setAccessibleName("Model installation progress");
@@ -55,9 +42,37 @@ InstallationPage::InstallationPage(std::function<void(QByteArray)> sendCommand)
         render();
         send("install-model");
     });
-    layout->addWidget(action, 0, Qt::AlignLeft);
+    layout->addWidget(action, 0, Qt::AlignRight);
     layout->addStretch();
     render();
+}
+
+QWidget *InstallationPage::speechModelPage(std::function<void()> showInstallation)
+{
+    if (modelPage)
+        return modelPage;
+    modelPage = new QWidget;
+    auto *layout = new QVBoxLayout(modelPage);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(14);
+    auto *engine = new SettingsCard("Speech engine");
+    engine->addValue("Engine", "Local speech recognition runtime.")->setText("transcribe.cpp");
+    engine->addValue("Compute backend", "Runs inference on your graphics device.")->setText("Vulkan GPU");
+    layout->addWidget(engine);
+
+    auto *details = new SettingsCard("Model details");
+    name = details->addValue("Model", "Streaming speech recognition.");
+    language = details->addValue("Language");
+    format = details->addValue("Weight format", "Quantization of the installed weights.");
+    modelStatus = details->addValue("Installation status");
+    layout->addWidget(details);
+
+    auto *manage = new QPushButton(QIcon::fromTheme("folder-download"), "Manage installation");
+    connect(manage, &QPushButton::clicked, modelPage, std::move(showInstallation));
+    layout->addWidget(manage, 0, Qt::AlignRight);
+    layout->addStretch();
+    render();
+    return modelPage;
 }
 
 void InstallationPage::updateModel(const QJsonObject &details, const QJsonValue &device, bool online, bool dictating)
@@ -90,44 +105,36 @@ void InstallationPage::render()
     const auto completed = model.value("completed_bytes").toInteger();
     const bool working = state == "checking" || state == "downloading";
     const QLocale locale;
-    heading->setText(model.value("name").toString("Speech model"));
-    const auto gpuError = gpuDevice.value("error").toString();
-    QString description = "Connect to the dictation service to view installation details.";
+    QString status = "Service unavailable";
     QString caption = "Download model";
     QString icon = "download";
     if (state == "missing") {
-        description = "Download this model to start dictating.";
+        status = "Download required";
     } else if (state == "ready") {
-        description = "Model installed";
+        status = "Installed and verified";
         caption = "Verify and repair";
         icon = "view-refresh";
     } else if (state == "checking") {
-        description = "Verifying the model file…";
-        caption = "Verifying…";
+        status = "Verifying model…";
     } else if (state == "downloading") {
-        description = "Downloading the speech model…";
-        caption = "Downloading…";
+        status = "Downloading model…";
     } else if (state == "damaged") {
-        description = "The installed model needs repair.";
+        status = "Repair required";
         caption = "Verify and repair";
         icon = "view-refresh";
     } else if (state == "error") {
-        description = "Model installation failed.";
+        status = "Installation failed";
         caption = "Retry";
         icon = "view-refresh";
     }
-    if (busyDictating && !working)
-        description = "Finish dictation before verifying or installing the model.";
-    heading->setComment(description);
-    language->setText(model.value("language").toString(unknown));
-    format->setText(model.value("format").toString(unknown));
+    installationStatus->setText(status);
+    if (modelPage) {
+        name->setText(model.value("name").toString(unknown));
+        language->setText(model.value("language").toString(unknown));
+        format->setText(model.value("format").toString(unknown));
+        modelStatus->setText(status);
+    }
     size->setText(total > 0 ? locale.formattedDataSize(total, 1) : unknown);
-    QString device = gpuDevice.value("name").toString();
-    if (!gpuError.isEmpty())
-        device = gpuError;
-    else if (device.isEmpty())
-        device = available ? QStringLiteral("Detecting GPU…") : unknown;
-    gpu->setText(device);
     const auto file = model.value("path").toString();
     if (path->text() != file) {
         path->setText(file);
@@ -143,9 +150,17 @@ void InstallationPage::render()
     } else if (working) {
         progress->setRange(0, 0);
     }
+    QStringList notices;
     const auto error = requestError.isEmpty() ? model.value("error").toString() : requestError;
-    message->setText(error);
-    message->setVisible(!error.isEmpty());
+    if (!error.isEmpty())
+        notices.append(error);
+    const auto gpuError = gpuDevice.value("error").toString();
+    if (!gpuError.isEmpty())
+        notices.append(gpuError);
+    if (busyDictating && !working)
+        notices.append("Finish dictation before verifying or installing the model.");
+    message->setText(notices.join('\n'));
+    message->setVisible(!notices.isEmpty());
     action->setVisible(!working);
     action->setText(caption);
     action->setIcon(QIcon::fromTheme(icon));
