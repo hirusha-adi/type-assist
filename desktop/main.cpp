@@ -98,7 +98,7 @@ private:
             item.setToolTip(info.icon, "Type Assist", info.service + " · " + info.activity);
             const bool recording = next == ServiceState::Recording;
             dictationAction->setText(recording ? "Stop dictation" : "Start dictation");
-            dictationAction->setIcon(QIcon::fromTheme(recording ? "media-playback-stop" : "audio-input-microphone"));
+            dictationAction->setIcon(recording ? QIcon::fromTheme("media-playback-stop") : QApplication::windowIcon());
         }
         dictationAction->setEnabled(exitPhase == ExitPhase::None &&
                                    (next == ServiceState::Idle || next == ServiceState::Recording
@@ -282,6 +282,7 @@ int main(int argc, char **argv)
     app.setApplicationName("TypeAssist.Desktop");
     app.setOrganizationDomain("hirusha_adi.github.io");
     app.setDesktopFileName("io.github.hirusha_adi.TypeAssist.Desktop");
+    app.setWindowIcon(QIcon::fromTheme(app.desktopFileName()));
     app.setApplicationDisplayName("Type Assist");
     app.setQuitOnLastWindowClosed(false);
     QCommandLineParser parser;

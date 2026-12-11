@@ -4,7 +4,6 @@
 #include <QAction>
 #include <QFrame>
 #include <QGridLayout>
-#include <QIcon>
 #include <QLabel>
 #include <QLocale>
 #include <QToolButton>
@@ -14,19 +13,19 @@ Presentation describe(ServiceState state)
 {
     switch (state) {
     case ServiceState::Stopped:
-        return {"microphone-sensitivity-muted", "Service stopped", "Dictation is offline"};
+        return {"type-assist-offline", "Service stopped", "Dictation is offline"};
     case ServiceState::Idle:
-        return {"audio-input-microphone", "Service running", "Ready to dictate"};
+        return {"io.github.hirusha_adi.TypeAssist.Desktop", "Service running", "Ready to dictate"};
     case ServiceState::Recording:
-        return {"media-record", "Service running", "Recording"};
+        return {"type-assist-listening", "Service running", "Recording"};
     case ServiceState::Finishing:
-        return {"process-working-symbolic", "Service running", "Finishing dictation"};
+        return {"type-assist-finishing", "Service running", "Finishing dictation"};
     case ServiceState::Error:
-        return {"dialog-warning", "Service running", "Dictation reported an error"};
+        return {"type-assist-warning", "Service running", "Dictation reported an error"};
     case ServiceState::Unavailable:
-        return {"dialog-warning", "Service unavailable", "Unable to read service status"};
+        return {"type-assist-warning", "Service unavailable", "Unable to read service status"};
     case ServiceState::Checking:
-        return {"network-connect", "Checking service", "Connecting to Type Assist"};
+        return {"type-assist-offline", "Checking service", "Connecting to Type Assist"};
     }
     Q_UNREACHABLE();
 }
@@ -52,7 +51,6 @@ static QFont sizedFont(const QFont &base, qreal scale)
 StatusWindow::StatusWindow(QAction *dictationAction)
 {
     setWindowTitle("Type Assist");
-    setWindowIcon(QIcon::fromTheme("audio-input-microphone"));
     setMinimumWidth(350);
 
     auto *layout = new QVBoxLayout(this);

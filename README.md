@@ -2,11 +2,11 @@
 
 English voice dictation for KDE Plasma on Wayland. Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Words appear at the cursor as you speak. A short pause finishes the phrase, and pressing the shortcut again stops dictation and types any remaining words. Keep the intended field focused until the final words appear.
 
-Open **Type Assist** from the KDE application launcher, KRunner, or a terminal with `type-assist`. Opening it again brings back the same window. Press the microphone button to start listening, or the stop button to finish dictation. The window hides so your previous text field can receive the words. You can also right-click the tray icon and choose **Start dictation** or **Stop dictation**.
+Open **Type Assist** from the KDE application launcher, KRunner, or a terminal with `type-assist`. Opening it again brings back the same window. Press **Start dictation** to listen or **Stop dictation** to finish. The window hides so your previous text field can receive the words. You can also right-click the tray icon for the same controls.
 
 Minimizing or closing the window sends it to the system tray and keeps dictation available. Click the icon to bring the window back. To quit the whole app, right-click the icon and choose **Exit**. This stops listening, lets the last words finish typing and releases the GPU worker. Reopen Type Assist from the launcher when you want it again.
 
-The tray shows a microphone when the service is ready, a record icon while it is listening, and a muted microphone when the service is stopped. Hover over the icon for its current state.
+The tray uses the same speech bubble as the launcher. A violet bubble with a **T** and cursor means dictation is ready. The bubble turns mint and shows three sound bars while listening. An ellipsis means the last words are being typed, a dash means the service is offline or connecting, and an exclamation mark indicates a problem. Hover over the icon for the current state.
 
 The window shows the dictation worker’s VRAM usage, GPU, model status, words typed, dictation sessions and service uptime. The counts reset when the service restarts. On NVIDIA GPUs, VRAM is measured for the dictation worker once a second while the window is open. The reading drops to zero when the model unloads. If the driver cannot report usage, the window shows **Unavailable**.
 

@@ -15,6 +15,7 @@ import urllib.request
 
 DESKTOP_ID = "io.github.hirusha_adi.TypeAssist.desktop"
 APP_DESKTOP_ID = "io.github.hirusha_adi.TypeAssist.Desktop.desktop"
+APP_ICON = APP_DESKTOP_ID.removesuffix(".desktop")
 SHORTCUT = "Meta+Ctrl+Shift+Pause"
 # Qt::MetaModifier | Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_Pause
 SHORTCUT_KEY = 0x10000000 | 0x04000000 | 0x02000000 | 0x01000008
@@ -73,6 +74,27 @@ def install_minimize_to_tray():
     subprocess.run([*scripting, "start"], check=True)
 
 
+def install_icons(data_dir):
+    source_dir = Path(__file__).resolve().parents[1] / "desktop/icons"
+    theme = data_dir / "icons/hicolor"
+    destination = theme / "scalable/apps"
+    destination.mkdir(parents=True, exist_ok=True)
+    for source in source_dir.iterdir():
+        if source.suffix == ".svg":
+            shutil.copyfile(source, destination / source.name)
+
+    # Theme consumers check the top-level mtime. Some also consult a GTK index
+    # shared by all applications in the user's hicolor theme.
+    os.utime(theme)
+    if (theme / "icon-theme.cache").is_file():
+        updater = shutil.which("gtk-update-icon-cache") or shutil.which("gtk4-update-icon-cache")
+        if updater:
+            subprocess.run([updater, "--force", "--ignore-theme-index", "--quiet", theme], check=True)
+    # KIconLoader::emitChange(Desktop) also clears misses cached by a running Plasma.
+    subprocess.run(["busctl", "--user", "emit", "/KIconLoader", "org.kde.KIconLoader",
+                    "iconChanged", "i", "0"], check=True)
+
+
 def install_shortcut():
     owner = accelerator_call("action", "i", str(SHORTCUT_KEY))
     available = accelerator_call("isGlobalShortcutAvailable", "is", str(SHORTCUT_KEY), DESKTOP_ID)
@@ -83,11 +105,12 @@ def install_shortcut():
     quoted = "".join("\\" + c if c in '"`$\\' else c for c in launcher)
     quoted = quoted.replace("\\", "\\\\").replace("%", "%%")
     data_dir = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    install_icons(data_dir)
     applications = data_dir / "applications"
     applications.mkdir(parents=True, exist_ok=True)
     entry = (
         "[Desktop Entry]\nType=Application\nName=Type Assist\n"
-        "Comment=Start or stop English dictation\nIcon=audio-input-microphone\n"
+        f"Comment=Start or stop English dictation\nIcon={APP_ICON}\n"
         f'Exec="{quoted}" toggle\n'
         "Terminal=false\nStartupNotify=false\nNoDisplay=true\n"
     )
@@ -98,7 +121,7 @@ def install_shortcut():
     app = applications / APP_DESKTOP_ID
     app.write_text(
         "[Desktop Entry]\nType=Application\nName=Type Assist\n"
-        "Comment=View dictation status and GPU usage\nIcon=audio-input-microphone\n"
+        f"Comment=View dictation status and GPU usage\nIcon={APP_ICON}\n"
         f'Exec="{quoted}"\n'
         "Terminal=false\nStartupNotify=true\nCategories=Utility;Accessibility;\n",
         encoding="utf-8",
