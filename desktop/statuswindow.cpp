@@ -6,6 +6,7 @@
 #include <QAction>
 #include <QFrame>
 #include <QGridLayout>
+#include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QLocale>
@@ -75,8 +76,11 @@ StatusWindow::StatusWindow(QAction *dictationAction, std::function<void(QByteArr
     auto *layout = new QVBoxLayout(dictation);
     layout->setContentsMargins(20, 18, 20, 18);
     layout->setSpacing(6);
+    auto *statusRow = new QHBoxLayout;
+    statusRow->setSpacing(12);
+    layout->addLayout(statusRow);
     header = new KTitleWidget;
-    layout->addWidget(header);
+    statusRow->addWidget(header, 1, Qt::AlignVCenter);
     auto *microphone = new QToolButton;
     microphone->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     microphone->setIconSize({24, 24});
@@ -88,7 +92,7 @@ StatusWindow::StatusWindow(QAction *dictationAction, std::function<void(QByteArr
     };
     connect(dictationAction, &QAction::changed, microphone, updateName);
     updateName();
-    layout->addWidget(microphone, 0, Qt::AlignLeft);
+    statusRow->addWidget(microphone, 0, Qt::AlignVCenter);
     layout->addSpacing(12);
 
     layout->addWidget(label("Dictation VRAM"));
