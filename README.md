@@ -2,15 +2,19 @@
 
 English voice dictation for KDE Plasma on Wayland. Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Words appear at the cursor as you speak. A short pause finishes the phrase, and pressing the shortcut again stops dictation and types any remaining words. Keep the intended field focused until the final words appear.
 
+Click the **Type Assist** microphone in the Plasma system tray to open its status window. A microphone means the service is ready, a record icon means it is listening, and a muted microphone means the service is stopped. Hover over the icon for its current state. Closing the window returns it to the tray.
+
+The window shows the dictation worker’s VRAM usage, GPU, model status, words typed, dictation sessions and service uptime. The counts reset when the service restarts. On NVIDIA GPUs, VRAM is measured for the dictation worker once a second while the window is open. The reading drops to zero when the model unloads. If the driver cannot report usage, the window shows **Unavailable**.
+
 ## Install on Arch Linux
 
-Run the installer from your Plasma session. It installs the app for your user, downloads and verifies the model, registers the shortcut, and starts a systemd user service. The service starts automatically on subsequent graphical logins.
+Run the installer from your Plasma session. It installs the app for your user, downloads and verifies the model, registers the shortcut, and starts the dictation and tray services. Both start automatically on subsequent graphical logins.
 
 ```sh
 ./install.sh
 ```
 
-The desktop integration needs KWin 6.8 or newer and libei 1.6 or newer. The installer can use an existing `kwin-type` executable or build its pinned source. On a standard Plasma installation the relevant Arch packages are `python`, `uv`, `libpulse`, `pipewire-pulse`, `libei`, `libxkbcommon`, `dbus`, `gcc` and `pkgconf`. The inference runtime also needs a working Vulkan driver for your GPU, supplied by `nvidia-utils` on this machine.
+The desktop integration needs KWin 6.8 or newer and libei 1.6 or newer. The installer can use an existing `kwin-type` executable or build its pinned source. On a standard Plasma installation the relevant Arch packages are `python`, `uv`, `libpulse`, `pipewire-pulse`, `libei`, `libxkbcommon`, `dbus`, `gcc` and `pkgconf`. Building the native KDE tray monitor also requires `cmake`, `make`, `qt6-base`, `kstatusnotifieritem`, `kwidgetsaddons` and `kwindowsystem`. The inference runtime also needs a working Vulkan driver for your GPU, supplied by `nvidia-utils` on this machine.
 
 If another action owns **Windows+Ctrl+Shift+Pause**, choose a binding for **Type Assist** in **System Settings → Keyboard → Shortcuts**. You can use the same settings to change the shortcut later.
 
@@ -33,10 +37,11 @@ type-assist toggle
 type-assist start
 type-assist stop
 type-assist status
+type-assist stats
 type-assist device
 ```
 
-`status` reports `idle`, `recording`, `finishing`, or the most recent error. Use `type-assist download` to verify or repair the installed model. The executable lives at `~/.local/bin/type-assist`. If your shell cannot find it, invoke the full path or add `~/.local/bin` to `PATH`.
+`status` reports `idle`, `recording`, `finishing`, or the most recent error. `stats` prints the live service and GPU statistics as JSON. Use `type-assist download` to verify or repair the installed model. The executable lives at `~/.local/bin/type-assist`. If your shell cannot find it, invoke the full path or add `~/.local/bin` to `PATH`.
 
 To select a particular mic, list the sources with `pactl list short sources`, run `systemctl --user edit type-assist.service`, and set its name in the override.
 

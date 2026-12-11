@@ -1,0 +1,11 @@
+[Unit]
+Description=Type Assist Plasma tray monitor
+PartOf=graphical-session.target
+
+[Service]
+ExecStart="%h/.local/bin/type-assist-tray"
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

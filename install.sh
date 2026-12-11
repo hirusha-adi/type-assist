@@ -7,6 +7,10 @@ if ! command -v parec >/dev/null; then
     exit 1
 fi
 
+cmake -S desktop -B build/tray -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build/tray --parallel 2
+cmake --install build/tray
+
 venv="${XDG_DATA_HOME:-$HOME/.local/share}/type-assist/venv"
 launcher="$HOME/.local/bin/type-assist"
 if [ -e "$launcher" ] && [ "$(readlink "$launcher" || true)" != "$venv/bin/type-assist" ]; then
@@ -30,7 +34,8 @@ scripts/install-desktop
 
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 install -Dm644 systemd/type-assist.service "$units/type-assist.service"
+install -Dm644 systemd/type-assist-tray.service "$units/type-assist-tray.service"
 systemctl --user daemon-reload
-systemctl --user enable type-assist.service
-systemctl --user restart type-assist.service
-echo "Type Assist is installed. Focus a text field and use the Type Assist shortcut."
+systemctl --user enable type-assist.service type-assist-tray.service
+systemctl --user restart type-assist.service type-assist-tray.service
+echo "Type Assist is running. Click its Plasma tray icon for status or use the shortcut to dictate."
