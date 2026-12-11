@@ -1,6 +1,20 @@
 # Type Assist
 
-English voice dictation for KDE Plasma on Wayland. Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Words appear at the cursor as you speak. A short pause finishes the phrase, and pressing the shortcut again stops dictation and types any remaining words. Keep the intended field focused until the final words appear.
+Type Assist types English speech into the focused text field on KDE Plasma Wayland. Speech recognition runs locally on your GPU.
+
+## Install on Arch Linux
+
+[Download the graphical installer for Arch Linux (x86_64)](https://github.com/hirusha-adi/type-assist/releases/latest/download/type-assist-installer-linux-x86_64.tar.gz)
+
+1. In Dolphin, right-click the downloaded archive and choose **Extract → Extract Here**.
+2. Open the **Type Assist Setup** folder, double-click **Install Type Assist**, and choose **Install**. If it lists missing Arch packages, Plasma will ask for administrator approval to install them.
+3. Click **Launch Type Assist**. On a new installation, go to **Installation → Download model**. When the model is ready, focus a text field and press **Windows+Ctrl+Shift+Pause** to dictate.
+
+This release targets x86_64 Arch with KDE Plasma Wayland, KWin 6.8 or later, Qt 6.12 or later, and a working Vulkan driver for your GPU. Setup uses the internet to download the speech runtime and model. The installer adds the launcher, tray, and shortcut to your account. The tray starts automatically when you sign in. You can delete the extracted folder afterward. Run the installer again to update the app and keep your model and settings.
+
+## Dictation
+
+Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Words appear at the cursor as you speak. A short pause finishes the phrase, and pressing the shortcut again stops dictation and types any remaining words. Keep the intended field focused until the final words appear.
 
 Open **Type Assist** from the KDE application launcher, KRunner, or a terminal with `type-assist`. Opening it again brings back the same window. Press **Start dictation** to listen or **Stop dictation** to finish. The window hides so your previous text field can receive the words. You can also right-click the tray icon for the same controls.
 
@@ -10,19 +24,11 @@ The tray uses the same speech bubble as the launcher. A violet bubble with a **T
 
 The window shows the dictation worker’s VRAM usage, GPU, model status, words typed, dictation sessions and service uptime. The counts reset when the service restarts. On NVIDIA GPUs, VRAM is measured for the dictation worker once a second while the window is open. The reading drops to zero when the model unloads. If the driver cannot report usage, the window shows **Unavailable**.
 
-## Install on Arch Linux
-
-Run the installer from your Plasma session. It installs the app for your user, registers the launcher and shortcut, enables a per-user KWin script for minimizing to the tray, and opens Type Assist. Later graphical logins start it in the tray.
-
-```sh
-./install.sh
-```
+## Model and settings
 
 On first launch, **Installation** shows the English speech model, its format, download size, file location, and detected Vulkan GPU. Click **Download model** to fetch NVIDIA Parakeet Unified 0.6B (GGUF Q8_0, about 698 MiB). You can close the window to the tray during the download. The app verifies the SHA-256 checksum before enabling dictation. An existing copy is checked locally and reused. **Verify and repair** checks it again and replaces a damaged file.
 
 Under **Settings**, choose the microphone, how long a pause ends a phrase (300–2000 ms), and how long the idle model stays in VRAM (0–600 seconds). Click **Save settings**. Audio input and pause changes apply to your next dictation session. Setting the VRAM delay to zero releases the model as soon as dictation finishes. Preferences are saved in `$XDG_CONFIG_HOME/type-assist/settings.json` (normally `~/.config/type-assist/settings.json`).
-
-The desktop integration needs KWin 6.8 or newer and libei 1.6 or newer. The installer can use an existing `kwin-type` executable or build its pinned source. On a standard Plasma installation the relevant Arch packages are `python`, `uv`, `libpulse`, `pipewire-pulse`, `libei`, `libxkbcommon`, `dbus`, `gcc` and `pkgconf`. The native desktop application requires `cmake`, `make`, `qt6-base`, `kdbusaddons`, `kstatusnotifieritem`, `kwidgetsaddons` and `kwindowsystem`. The inference runtime also needs a working Vulkan driver for your GPU, supplied by `nvidia-utils` on this machine.
 
 If another action owns **Windows+Ctrl+Shift+Pause**, choose a binding for **Type Assist** in **System Settings → Keyboard → Shortcuts**. You can use the same settings to change the shortcut later.
 
@@ -62,6 +68,8 @@ Environment=TYPE_ASSIST_SOURCE=your_pulse_source_name
 Apply the change with `systemctl --user restart type-assist.service`. Service errors are available in `journalctl --user -u type-assist.service -b`.
 
 ## Development
+
+From a source checkout on Arch, run `./install.sh` to build and install for your account. To build the graphical installer for distribution, run `scripts/build-installer` on x86_64 Arch with the Qt and KDE development libraries, CMake, Make, a C/C++ compiler, pkgconf, uv, and the Arch licenses package installed. The archive is written to `dist/type-assist-installer-linux-x86_64.tar.gz`.
 
 ```sh
 uv venv .venv

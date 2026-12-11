@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Install KWin text output, the application launcher and the Plasma global shortcut."""
 
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,16 +25,13 @@ SOURCE = "https://git.zx2c4.com/kwin-type/plain/kwin-type.c?id=0bc344b0d4a490d91
 SHA256 = "afcceb1b344f0fc8ba3ca071da5557c44582709aac8048bf1288abb06c943b2f"
 
 
-def install_typer():
-    local = Path.home() / ".local/lib/type-assist/kwin-type"
-    if shutil.which("kwin-type") or (local.is_file() and os.access(local, os.X_OK)):
-        return
+def build_typer(destination: Path, source_copy: Path | None = None):
     # Build upstream kwin-type v0.2 against the installed KWin/libei stack.
     flags = subprocess.check_output(
         ["pkg-config", "--cflags", "--libs", "libei-1.0 >= 1.6", "dbus-1"], text=True
     )
-    local.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=local.parent) as tmp:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
         with urllib.request.urlopen(SOURCE, timeout=30) as response:
             source = response.read()
         if hashlib.sha256(source).hexdigest() != SHA256:
@@ -44,7 +43,17 @@ def install_typer():
             ["cc", "-O2", "-std=gnu23", str(input_file), "-o", str(binary), *shlex.split(flags)],
             check=True,
         )
-        binary.replace(local)
+        if source_copy is not None:
+            source_copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(input_file, source_copy)
+        binary.replace(destination)
+
+
+def install_typer():
+    local = Path.home() / ".local/lib/type-assist/kwin-type"
+    if shutil.which("kwin-type") or (local.is_file() and os.access(local, os.X_OK)):
+        return
+    build_typer(local)
     print(f"Installed kwin-type v0.2 at {local}")
 
 
@@ -63,7 +72,16 @@ def install_minimize_to_tray():
     plugin = "type-assist-minimize-to-tray"
     source = Path(__file__).resolve().parents[1] / "desktop/kwin/minimize-to-tray"
     data_dir = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    shutil.copytree(source, data_dir / "kwin/scripts" / plugin, dirs_exist_ok=True)
+    target = data_dir / "kwin/scripts" / plugin
+    # Earlier versions copied permissions from the extracted archive. Restore
+    # owner access to this plugin before replacing files from a read-only bundle.
+    for directory in (target, target / "contents", target / "contents/code"):
+        if directory.is_symlink():
+            raise RuntimeError(f"Cannot update the linked KWin script directory {directory}.")
+        directory.mkdir(mode=0o755, parents=True, exist_ok=True)
+        directory.chmod(stat.S_IMODE(directory.stat().st_mode) | stat.S_IRWXU)
+    for member in ("metadata.json", "contents/code/main.js"):
+        subprocess.run(["install", "-Tm644", "--", source / member, target / member], check=True)
     subprocess.run(
         ["kwriteconfig6", "--file", "kwinrc", "--group", "Plugins", "--key", f"{plugin}Enabled", "true"],
         check=True,
@@ -151,9 +169,20 @@ def install_shortcut():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-typer", type=Path, metavar="OUTPUT",
+                        help="build the pinned helper without installing desktop integrations")
+    parser.add_argument("--source-copy", type=Path, metavar="FILE",
+                        help="also write the verified helper source for redistribution")
+    args = parser.parse_args()
+    if args.source_copy and not args.build_typer:
+        parser.error("--source-copy requires --build-typer")
     try:
-        install_typer()
-        install_shortcut()
-        install_minimize_to_tray()
+        if args.build_typer:
+            build_typer(args.build_typer, args.source_copy)
+        else:
+            install_typer()
+            install_shortcut()
+            install_minimize_to_tray()
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(f"Desktop setup failed: {error}")

@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Build an archive for the x86-64 Arch Linux / KDE Plasma runtime.
+set -euo pipefail
+umask 022
+export LC_ALL=C
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-315532800}
+if [[ ! $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]]; then
+    echo "SOURCE_DATE_EPOCH must be a Unix timestamp." >&2
+    exit 1
+fi
+
+if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    echo "Build the Type Assist installer on x86-64 Linux." >&2
+    exit 1
+fi
+
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+mkdir -p dist
+work=$(mktemp -d "$root/dist/.build-installer.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+bundle="$work/Type Assist Setup"
+app="$bundle/app"
+
+for component in desktop installer; do
+    cmake -S "$component" -B "$work/build/$component" -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$work/build/$component" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+done
+install -Dm755 "$work/build/installer/type-assist-setup" "$bundle/Install Type Assist"
+install -m644 README.md "$bundle/README.md"
+install -Dm755 "$work/build/desktop/type-assist-tray" "$app/prebuilt/type-assist-tray"
+scripts/install-desktop --build-typer "$app/prebuilt/kwin-type" \
+    --source-copy "$bundle/third-party/kwin-type/kwin-type.c"
+
+# The Arch licenses package supplies the license accompanying the pinned helper.
+install -m644 /usr/share/licenses/spdx/GPL-2.0-only.txt "$bundle/third-party/kwin-type/COPYING"
+
+# Build the Python wheel from an explicit manifest so local modules, caches
+# and setuptools metadata from a developer's checkout cannot enter a release.
+while IFS= read -r file; do
+    install -Dm644 "$file" "$work/project/$file"
+done <<'PYTHON_FILES'
+pyproject.toml
+type_assist/__init__.py
+type_assist/__main__.py
+type_assist/asr.py
+type_assist/audio.py
+type_assist/cli.py
+type_assist/installation.py
+type_assist/metrics.py
+type_assist/model.py
+type_assist/output.py
+type_assist/service.py
+type_assist/session.py
+type_assist/settings.py
+type_assist/worker.py
+PYTHON_FILES
+# Zip timestamps cannot precede 1980. The outer tar still honors the requested epoch.
+wheel_epoch=$SOURCE_DATE_EPOCH
+if (( 10#$wheel_epoch < 315532800 )); then wheel_epoch=315532800; fi
+SOURCE_DATE_EPOCH=$wheel_epoch UV_CACHE_DIR="$work/uv-cache" \
+    uv --no-config build --wheel --python "$(command -v python3)" --out-dir "$app/prebuilt" "$work/project"
+
+while IFS= read -r file; do
+    install -Dm644 "$file" "$app/$file"
+done <<'FILES'
+desktop/io.github.hirusha_adi.TypeAssist.Desktop.service
+desktop/icons/io.github.hirusha_adi.TypeAssist.Desktop.svg
+desktop/icons/type-assist-finishing.svg
+desktop/icons/type-assist-listening.svg
+desktop/icons/type-assist-offline.svg
+desktop/icons/type-assist-warning.svg
+desktop/kwin/minimize-to-tray/metadata.json
+desktop/kwin/minimize-to-tray/contents/code/main.js
+systemd/type-assist.service
+systemd/type-assist-tray.service
+xkb/symbols/type_assist_pause
+xkb/types/type_assist_pause
+FILES
+for file in install.sh scripts/install-desktop scripts/install-pause-key; do
+    install -Dm755 "$file" "$app/$file"
+done
+
+archive=type-assist-installer-linux-x86_64.tar.gz
+tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+    -C "$work" -cf - 'Type Assist Setup' | gzip -n -9 > "$work/$archive"
+mv -f -- "$work/$archive" "dist/$archive"
+echo "Built $root/dist/$archive"
