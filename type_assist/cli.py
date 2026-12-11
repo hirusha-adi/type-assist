@@ -39,10 +39,16 @@ def main() -> int:
             device = gpu_device()
             print(f"{device.description} ({device.kind})")
             if args.warmup:
+                from .audio import CHUNK_FRAMES, FRAME_BYTES
+
                 print("Preparing the GPU for dictation…", flush=True)
                 recognizer = Recognizer(args.model_dir)
-                # Exercise the real inference path without opening the microphone.
-                recognizer.transcribe(b"\x00\x00\x01\x00" * 16_000)
+                # Fill the encoder's sliding context so the driver can cache
+                # shaders for sustained speech as well as the first update.
+                chunk = b"\x00\x00\x01\x00" * (CHUNK_FRAMES * FRAME_BYTES // 4)
+                for _ in range(50):
+                    recognizer.feed(chunk, final=False)
+                recognizer.feed(b"", final=True)
         elif args.command == "serve":
             from .service import serve
             from .session import Session

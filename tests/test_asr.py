@@ -31,3 +31,37 @@ class DeviceTests(unittest.TestCase):
         runtime.backends.return_value = [SimpleNamespace(kind="cpu", device_type="cpu")]
         with patch.dict(sys.modules, transcribe_cpp=runtime), self.assertRaisesRegex(RuntimeError, "GPU"):
             gpu_device()
+
+
+class StreamingTests(unittest.TestCase):
+    def setUp(self):
+        self.recognizer = Recognizer.__new__(Recognizer)
+        self.recognizer.session = Mock()
+        self.recognizer._stream = None
+        self.recognizer._stream_options = object()
+        self.stream = self.recognizer.session.stream.return_value
+        self.pcm = b"\x00\x40\x00\xc0"
+
+    def test_append_audio_once_and_finalize_without_another_feed(self):
+        self.stream.text.return_value = SimpleNamespace(committed="Hel", tentative="lo?")
+        self.assertEqual(self.recognizer.feed(self.pcm, final=False), "Hel")
+        self.assertEqual(self.recognizer.feed(bytes(8), final=False), "Hel")
+        self.stream.text.return_value = SimpleNamespace(committed="Hello!", tentative="")
+        self.assertEqual(self.recognizer.feed(b"", final=True), "Hello!")
+        chunks = [call.args[0].tolist() for call in self.stream.feed.call_args_list]
+        self.assertEqual(chunks, [[0.5, -0.5], [0.0] * 4])
+        self.stream.finalize.assert_called_once_with()
+        self.stream.reset.assert_called_once_with()
+        self.recognizer.session.stream.assert_called_once()
+        self.assertEqual(self.recognizer.feed(b"", final=True), "")
+        self.recognizer.feed(self.pcm, final=True)
+        self.assertEqual(self.recognizer.session.stream.call_count, 2)
+
+    def test_feed_failure_releases_stream_for_next_phrase(self):
+        self.stream.feed.side_effect = RuntimeError("GPU failed")
+        with self.assertRaisesRegex(RuntimeError, "GPU failed"):
+            self.recognizer.feed(self.pcm, final=False)
+        self.stream.reset.assert_called_once_with()
+        self.stream.feed.side_effect = None
+        self.recognizer.feed(self.pcm, final=True)
+        self.assertEqual(self.recognizer.session.stream.call_count, 2)

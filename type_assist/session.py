@@ -2,7 +2,7 @@ import asyncio
 import logging
 from contextlib import aclosing
 
-from .audio import Segmenter, capture
+from .audio import AudioChunk, CHUNK_MS, Segmenter, capture
 from .output import type_text
 from .worker import Worker
 
@@ -40,15 +40,15 @@ class Session:
             raise ValueError("Unknown command")
         return self.state
 
-    async def _produce(self, queue: asyncio.Queue) -> None:
+    async def _produce(self, queue: asyncio.Queue[AudioChunk | None]) -> None:
         segmenter = Segmenter()
 
         async def record() -> None:
             async with aclosing(capture(self.source)) as microphone:
                 async for frame in microphone:
-                    for phrase in segmenter.feed(frame):
+                    for chunk in segmenter.feed(frame):
                         try:
-                            queue.put_nowait(phrase)
+                            queue.put_nowait(chunk)
                         except asyncio.QueueFull:
                             raise RuntimeError("Transcription fell behind the microphone.") from None
 
@@ -62,20 +62,33 @@ class Session:
             recorder.cancel()
             stop.cancel()
             await asyncio.gather(recorder, stop, return_exceptions=True)
-        for phrase in segmenter.finish():
-            await queue.put(phrase)
+        for chunk in segmenter.finish():
+            await queue.put(chunk)
         await queue.put(None)
 
-    async def _consume(self, queue: asyncio.Queue) -> None:
+    async def _consume(self, queue: asyncio.Queue[AudioChunk | None]) -> None:
         await self.worker.submit(None)
-        while (phrase := await queue.get()) is not None:
-            text = (await self.worker.submit(phrase)).strip()
-            if text:
-                await type_text(text + " ")
+        typed = ""
+        while (chunk := await queue.get()) is not None:
+            snapshot = await self.worker.submit(chunk)
+            text = " ".join(snapshot.split())
+            # Decoder updates can end partway through a word. Keep the last
+            # word and any punctuation until another word starts or speech ends.
+            if chunk.final:
+                ready = text + " " if text else ""
+            else:
+                ready = text.rpartition(" ")[0]
+            if not ready.startswith(typed):
+                raise RuntimeError("The speech decoder revised words it had already committed.")
+            if len(ready) > len(typed):
+                await type_text(ready[len(typed):])
+            typed = "" if chunk.final else ready
 
     async def _run(self) -> None:
         # One producer records continuously while one consumer inserts results in order.
-        queue: asyncio.Queue = asyncio.Queue(maxsize=6)
+        # Leave room for a cold GPU start without dropping audio; bound the
+        # backlog if inference or the focused application can't keep up.
+        queue: asyncio.Queue[AudioChunk | None] = asyncio.Queue(maxsize=30_000 // CHUNK_MS)
         try:
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(self._produce(queue))

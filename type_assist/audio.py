@@ -4,11 +4,15 @@ import asyncio
 from collections import deque
 from collections.abc import AsyncIterator
 from contextlib import suppress
+from dataclasses import dataclass
 
 
 SAMPLE_RATE = 16_000
 FRAME_MS = 20
 FRAME_BYTES = SAMPLE_RATE * FRAME_MS // 1000 * 2  # mono signed 16-bit little-endian
+CHUNK_MS = 160  # one Parakeet streaming encoder step
+CHUNK_FRAMES = CHUNK_MS // FRAME_MS
+TAIL_FRAMES = 100 // FRAME_MS
 
 
 async def capture(source: str | None = None) -> AsyncIterator[bytes]:
@@ -61,47 +65,66 @@ async def capture(source: str | None = None) -> AsyncIterator[bytes]:
             await asyncio.gather(drain, stderr)
 
 
+@dataclass(frozen=True, slots=True)
+class AudioChunk:
+    """New PCM from one phrase. A final marker may have an empty payload."""
+
+    pcm: bytes
+    final: bool = False
+
+
 class Segmenter:
-    """Split microphone frames at speech pauses and bound ASR input lengths."""
+    """Send new speech in small chunks and mark pauses and phrase boundaries."""
 
     def __init__(self) -> None:
         import webrtcvad
 
         self._vad = webrtcvad.Vad(1)
         self._leading: deque[bytes] = deque(maxlen=200 // FRAME_MS)
-        self._frames: list[bytes] = []
+        self._pending: list[bytes] = []
+        self._phrase_frames = 0
         self._quiet = 0
 
-    def feed(self, frame: bytes) -> list[bytes]:
+    def feed(self, frame: bytes) -> list[AudioChunk]:
         if len(frame) != FRAME_BYTES:
             raise ValueError(f"Expected a {FRAME_BYTES}-byte microphone frame.")
 
         speech = self._vad.is_speech(frame, SAMPLE_RATE)
-        if not self._frames:
+        if self._phrase_frames == 0:
             if not speech:
                 self._leading.append(frame)
                 return []
-            self._frames.extend(self._leading)
+            self._pending.extend(self._leading)
+            self._phrase_frames = len(self._leading)
             self._leading.clear()
-        self._frames.append(frame)
+        self._pending.append(frame)
+        self._phrase_frames += 1
         self._quiet = 0 if speech else self._quiet + 1
 
         # Prefer a shorter pause after 15 seconds, then enforce a hard limit.
-        # WebRTC already holds the speech decision briefly at the end of a word.
-        length_ms = len(self._frames) * FRAME_MS
-        pause_ms = 120 if length_ms >= 15_000 else 500
+        length_ms = self._phrase_frames * FRAME_MS
+        pause_ms = 120 if length_ms >= 15_000 else 700
         if self._quiet * FRAME_MS >= pause_ms or length_ms >= 20_000:
             return self.finish()
-        return []
 
-    def finish(self) -> list[bytes]:
-        """Flush speech immediately, including a phrase cut short by the user."""
+        # Send the first 100 ms of quiet to preserve word-final consonants.
+        # Hold further quiet until speech resumes or an endpoint confirms a pause.
+        available = len(self._pending) - max(0, self._quiet - TAIL_FRAMES)
+        chunks = []
+        while available >= CHUNK_FRAMES:
+            chunks.append(AudioChunk(b"".join(self._pending[:CHUNK_FRAMES])))
+            del self._pending[:CHUNK_FRAMES]
+            available -= CHUNK_FRAMES
+        return chunks
+
+    def finish(self) -> list[AudioChunk]:
+        """Close an active phrase exactly once, including when stopped mid-word."""
         self._leading.clear()
-        if not self._frames:
+        if self._phrase_frames == 0:
             return []
-        # Retain 100 ms after the detected endpoint for word-final consonants.
-        end = len(self._frames) - max(0, self._quiet - 100 // FRAME_MS)
-        utterance = b"".join(self._frames[:end])
-        self._frames.clear()
+        end = len(self._pending) - max(0, self._quiet - TAIL_FRAMES)
+        final = AudioChunk(b"".join(self._pending[:end]), final=True)
+        self._pending.clear()
+        self._phrase_frames = 0
         self._quiet = 0
-        return [utterance]
+        return [final]

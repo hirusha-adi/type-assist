@@ -29,14 +29,37 @@ class Recognizer:
 
         self.model = transcribe_cpp.Model(path, device=gpu_device())
         self.session = self.model.session(n_threads=threads)
+        # A trained Parakeet streaming configuration: 160 ms encoder steps,
+        # with 320 ms of future audio to help resolve sounds and punctuation.
+        self._stream_options = transcribe_cpp.ParakeetBufferedStreamOptions(
+            left_ms=5600, chunk_ms=160, right_ms=320
+        )
+        self._stream = None
 
-    def transcribe(self, pcm: bytes) -> str:
+    def feed(self, pcm: bytes, *, final: bool) -> str:
+        """Consume fresh 16 kHz PCM and return the committed text of this phrase."""
         import numpy as np
 
-        samples = np.frombuffer(pcm, dtype="<i2")
-        if samples.size == 0 or samples.min() == samples.max():
-            return ""
-        waveform = samples.astype(np.float32)
-        waveform *= 1.0 / 32768.0
-        result = self.session.run(waveform, language="en", timestamps="none")
-        return result.text.strip()
+        if self._stream is None:
+            if not pcm:
+                return ""
+            self._stream = self.session.stream(language="en", family=self._stream_options)
+        try:
+            if pcm:
+                waveform = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+                waveform *= 1.0 / 32768.0
+                self._stream.feed(waveform)
+            if final:
+                self._stream.finalize()
+            text = self._stream.text().committed
+        except Exception:
+            self._reset_stream()
+            raise
+        if final:
+            self._reset_stream()
+        return text
+
+    def _reset_stream(self) -> None:
+        stream = self._stream
+        self._stream = None
+        stream.reset()

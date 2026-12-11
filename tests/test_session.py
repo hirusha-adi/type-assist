@@ -2,6 +2,7 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from type_assist.audio import AudioChunk
 from type_assist.session import Session
 
 
@@ -19,12 +20,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 closed.set()
 
         segments = Mock()
-        segments.feed.side_effect = lambda frame: [frame]
-        segments.finish.return_value = [b"last"]
+        segments.feed.return_value = [AudioChunk(b"first")]
+        segments.finish.return_value = [AudioChunk(b"last", final=True)]
         worker = Mock()
-        worker.submit = AsyncMock(side_effect=lambda pcm: pcm.decode() if pcm else "")
+        worker.submit = AsyncMock(side_effect=["", "Good mor", "Good morning!"])
         session = Session(worker, None)
-        writer = AsyncMock()
+        first_output = asyncio.Event()
+        writer = AsyncMock(side_effect=lambda text: first_output.set())
         with (
             patch("type_assist.session.capture", microphone),
             patch("type_assist.session.Segmenter", return_value=segments),
@@ -32,16 +34,38 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertEqual(session.command("toggle"), "recording")
             await asyncio.wait_for(heard.wait(), 1)
+            await asyncio.wait_for(first_output.wait(), 1)
+            writer.assert_awaited_once_with("Good")
             self.assertEqual(session.command("toggle"), "finishing")
             with self.assertRaisesRegex(RuntimeError, "Finishing"):
                 session.command("start")
             await asyncio.wait_for(session.job, 1)
             self.assertEqual(session.command("status"), "idle")
             self.assertTrue(closed.is_set())
-            self.assertEqual([call.args for call in writer.await_args_list], [("first ",), ("last ",)])
+            self.assertEqual([call.args for call in writer.await_args_list], [("Good",), (" morning! ",)])
             self.assertIsNotNone(session.release_timer)
         await session.close()
         worker.release.assert_called_once()
+
+    async def test_keeps_word_fragments_and_punctuation_until_stable(self):
+        # The decoder can emit the same partial twice or end an update mid-word.
+        snapshots = [
+            ("Don", False), ("Don't go", False), ("Don't go", False),
+            ("Don't go, Je", False), ("Don't go, Jen.", True),
+            ("", True), ("Why", False), ("Why?", True),
+        ]
+        worker = Mock()
+        worker.submit = AsyncMock(side_effect=["", *(text for text, _ in snapshots)])
+        queue = asyncio.Queue()
+        for _, final in snapshots:
+            queue.put_nowait(AudioChunk(b"", final=final))
+        queue.put_nowait(None)
+        with patch("type_assist.session.type_text", new_callable=AsyncMock) as writer:
+            await Session(worker, None)._consume(queue)
+        self.assertEqual(
+            [call.args[0] for call in writer.await_args_list],
+            ["Don't", " go,", " Jen. ", "Why? "],
+        )
 
     async def test_model_failure_closes_capture_and_allows_retry(self):
         closed = asyncio.Event()

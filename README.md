@@ -1,6 +1,6 @@
 # Type Assist
 
-English voice dictation for KDE Plasma on Wayland. Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Text appears at the cursor after each pause. Press the same shortcut to stop and finish the last phrase. Keep the intended field focused until the last words appear.
+English voice dictation for KDE Plasma on Wayland. Focus a text field, press **Windows+Ctrl+Shift+Pause**, and speak. KDE calls the Windows key **Meta**. Words appear at the cursor as you speak. A short pause finishes the phrase, and pressing the shortcut again stops dictation and types any remaining words. Keep the intended field focused until the final words appear.
 
 ## Install on Arch Linux
 
@@ -18,12 +18,13 @@ On the standard PC layout, holding Ctrl turns Pause into Break. The installer us
 
 ## How it works
 
-- The shortcut opens the current default microphone through PipeWire's PulseAudio interface. WebRTC voice activity detection identifies phrases locally and retains 200 ms of audio before speech detection. A pause of about 0.6 seconds commits the phrase. Continuous speech is split at 20 seconds.
-- NVIDIA's **Parakeet Unified English 0.6B** supplies capitalization and punctuation. The app runs Q8 weights through transcribe.cpp on the GPU. The model loads while you start speaking, stays warm between phrases, and unloads after 90 seconds of idle time. [Model card](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) · [Q8 weights and English benchmark](https://huggingface.co/memoravox/parakeet-unified-en-0.6b-gguf)
-- KWin inserts each phrase into the focused app and adds a space for the next phrase. Native Wayland text fields support Unicode. For apps using KWin's keyboard-event fallback, including XWayland apps, the active keyboard layout can limit which characters appear. The clipboard stays available for normal use. [kwin-type](https://git.zx2c4.com/kwin-type/about/)
+- The shortcut opens the default microphone through PipeWire's PulseAudio interface. WebRTC voice activity detection keeps 200 ms of audio from before speech starts, so a quiet onset can still be recognized. Once speech starts, the app feeds new audio to the GPU in 160 ms chunks.
+- NVIDIA's **Parakeet Unified English 0.6B** runs locally with Q8 weights. Its streaming decoder carries context across chunks and uses 320 ms of upcoming audio to help recognize words and punctuation. The model stays warm between phrases and unloads after 90 seconds of idle time. [Model card](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) · [Native streaming implementation](https://github.com/handy-computer/transcribe.cpp/blob/v0.6.0/docs/models/parakeet-unified-en-0.6b.md#streaming)
+- KWin types newly committed words as they become available. The latest word stays buffered until the next word begins, leaving room for punctuation. After roughly 0.8 seconds of quiet, or when you stop, the decoder finishes the tail and the app adds a space. Continuous speech starts a fresh decoding window at 20 seconds. The model chooses punctuation from the speech, so a pause can leave a phrase open.
+- Native Wayland text fields support Unicode. For apps using KWin's keyboard-event fallback, including XWayland apps, the active keyboard layout can limit which characters appear. The clipboard stays available for normal use. [kwin-type](https://git.zx2c4.com/kwin-type/about/)
 - Audio and transcripts stay in memory. Dictation works offline after installation. Stopping dictation releases the microphone while any queued phrases finish typing.
 
-On an RTX 5060, a warm model transcribed a 7.44-second English sample in 0.10 seconds and a 20-second sample in 0.21 seconds. Peak GPU memory attributed to the dictation process was 797 MiB across these runs. These measurements exclude the pause used to detect the end of a phrase. The installer runs a synthetic phrase to warm the GPU driver's shader cache.
+In a real-time replay of a 7.44-second English recording on an RTX 5060 with a warm driver cache, the first words appeared about 1.6 seconds from the start of the audio. The app returned to idle about 0.16 seconds after stop. A separate run of 25 consecutive phrases of roughly 20 seconds each peaked at 1.68 GiB of GPU memory. The installer runs eight seconds of synthetic input through the decoder to prepare the GPU driver's shader cache. The first use after installation or a GPU driver update can take longer.
 
 ## CLI
 
